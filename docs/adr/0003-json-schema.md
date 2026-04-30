@@ -122,6 +122,8 @@ Define a formal **JSON Schema (Draft 2020-12)** stored in [docs/schema/struct-al
 | `UNSUPPORTED_FEATURE` | A C++ feature is detected but not yet modeled (catch-all) |
 | `BITFIELD_DETECTED` | Bitfield encountered; layout calculation may differ from compiler |
 | `INHERITANCE_IGNORED` | Base class size and vtable pointer not modeled |
+| `VIRTUAL_METHOD_DETECTED` | Polymorphic struct (has at least one `virtual` method); vtable pointer not modeled in v1.0 — see ADR-0012 |
+| `STRUCT_PACKING_ENFORCED` | Reserved for v1.x — emitted when a packed struct is reported with correct size but optimization is suppressed (reorder would change ABI) |
 | `PRAGMA_PACK_DETECTED` | `#pragma pack` directive detected; results may differ from compiler |
 | `PACKED_ATTRIBUTE_DETECTED` | `__attribute__((packed))` or `[[gnu::packed]]` detected |
 | `TEMPLATE_INSTANCE_REQUIRED` | Uninstantiated template — cannot compute concrete layout |
@@ -176,6 +178,15 @@ The VSCode extension declares the **range** of schema versions it supports (e.g.
 - The schema file `docs/schema/struct-align.schema.json` is the source of truth.
 - A CI step runs the CLI against fixture inputs and validates output with `ajv-cli`. Failure breaks the build.
 - The VSCode extension uses the same schema for runtime validation in dev builds (skipped in production for performance).
+
+### How the VSCode extension obtains the schema
+
+The schema is **embedded as a string constant** in the extension's bundle at build time. The extension's `npm run build` reads `docs/schema/struct-align.schema.json` from the repo root and inlines it into the compiled JS bundle (e.g., as `import schema from '../../docs/schema/struct-align.schema.json'` resolved at bundle time).
+
+The WASM module itself does **not** validate — validation happens in the TypeScript layer that consumes the WASM result. This avoids:
+- File-system access from the WASM sandbox (impossible in browser-based VSCode).
+- Network fetch on every analysis (latency, offline failure mode).
+- Schema drift between the embedded version and the CLI version — the build-time read enforces consistency between the schema and the extension version that ships together.
 
 ## Consequences & implementation rules for the Developer
 

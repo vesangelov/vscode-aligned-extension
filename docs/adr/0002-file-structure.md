@@ -93,7 +93,7 @@ Tests no longer need `${CMAKE_SOURCE_DIR}` for root — only `src/`.
    - `src/lightweight_parser.hpp` → `src/parser/lightweight_parser.hpp`
    - `test/test_layout.cpp` → `test/core/test_layout.cpp`
 3. Update all `#include` statements to use prefix paths.
-4. Move root-level `main.cpp` → `src/cli/main.cpp` (or delete if it is only a sanity check; see [ADR-0003](0003-json-schema.md) for the real CLI shape).
+4. **Delete root-level `main.cpp`.** The existing file is a sanity-check script — not the real CLI entry point. The new `src/cli/main.cpp` is written from scratch per [TASK_4.md](../../TASK_4.md) and the JSON output shape from [ADR-0003](0003-json-schema.md). Do not migrate the old code.
 5. Update [CMakeLists.txt](../../CMakeLists.txt):
    - Replace `add_executable(vscode-alignment-extension main.cpp)` with the new CLI target sourced from `src/cli/main.cpp`.
    - Adjust `target_include_directories` to point at `src/`.

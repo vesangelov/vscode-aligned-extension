@@ -107,7 +107,8 @@ Resolution rules:
 
 1. **Container types** (`vector`, `list`, `deque`, `map`, …) are sized regardless of `T` — only `T` for sized-by-value types like `array`, `pair`, `tuple`, `optional`, `variant`.
 2. **Recursion budget:** maximum 16 levels deep. Beyond that → emit `UNKNOWN_TYPE` to avoid infinite recursion on pathological templates.
-3. **Cross-stdlib variance flag:** types where size differs by ≥ 8 bytes between libstdc++ / libc++ / MSVC (currently `std::string`, `std::map`, `std::unordered_map`, `std::deque`, `std::tuple`) → always emit `STDLIB_HEURISTIC` even if we have a value, because the user's compiled binary may differ.
+3. **Always emit `STDLIB_HEURISTIC` when this table resolves a field**, regardless of which platform/stdlib was selected. Reason: Variant A cannot detect which stdlib implementation produced the user's binary (libstdc++ vs libc++ vs MSVC STL). The `stdlib_impl` config option ([ADR-0008](0008-configuration.md)) lets the user select which lookup column to use; the warning is independent of that choice — its purpose is to inform consumers that the result depends on stdlib choice.
+   - **High-variance types** (`std::string`, `std::map`, `std::unordered_map`, `std::deque`, `std::tuple`) — where size differs by ≥ 8 bytes between stdlibs — get a stronger message: "value depends critically on stdlib implementation; verify against your compiled binary."
 4. **Variant B (libclang) ignores this table entirely** — it has the real `clang_Type_getSizeOf`. Table is purely a Variant A approximation.
 
 This table is **explicitly best-effort** and any field resolved through it triggers a `STDLIB_HEURISTIC` warning (struct-level, deduplicated) so the user knows the result depends on their stdlib.

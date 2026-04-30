@@ -116,7 +116,8 @@ Source text
 3. **String literals** `"…"` and **char literals** `'…'`:
    - Detect escapes: `\\`, `\"`, `\'`, `\n`, etc. — never let an escaped quote close the literal early.
    - Replace contents with placeholders of the same length: `"hello"` → `"xxxxx"`. The opening/closing quotes stay.
-   - Preserve raw string literals (`R"delim(…)delim"`) — common in modern C++. Detect the delimiter, replace the body.
+   - **All C++20 string literal prefixes** are recognized and stripped identically: unprefixed `"…"`, `u8"…"` (UTF-8), `u"…"` (char16), `U"…"` (char32), `L"…"` (wchar). The body inside the quotes is replaced regardless of prefix.
+   - **Raw string literals** in any prefix combination (`R"delim(…)delim"`, `LR"…"`, `u8R"…"`, `uR"…"`, `UR"…"`) — detect the delimiter sequence after `R"`, replace the body up to the matching `)delim"`.
 4. **Trigraphs / digraphs** — not handled. Out of scope (rare in modern C++; libclang would handle them in Variant B).
 
 After Stage 1, `source.length()` is unchanged. Every byte offset in the original maps 1:1 to a byte offset in the cleaned source. This is critical for accurate `source_location` in Diagnostics.
@@ -168,9 +169,11 @@ Walk the top-level statements of each struct scope (statements that are direct c
 | Pattern | Action | Diagnostic |
 |---|---|---|
 | `public:` / `private:` / `protected:` | skip | none |
-| Line ending in `;` containing `(` not in fn-pointer pattern (Q1) | method/ctor/dtor | aggregate `METHOD_SKIPPED` info (one per struct, count in message) |
+| Method line **starting with `virtual`** (or with `virtual` qualifier anywhere before the return type) | skip the method, **mark the struct as polymorphic** — exclude from optimization, do NOT emit `optimized` / `bytes_saved` | `VIRTUAL_METHOD_DETECTED` warning (struct-level, emitted once) |
+| Method line containing `override` or `final` (without `virtual` keyword on this declaration) | same as virtual — these qualifiers imply an inherited virtual function | `VIRTUAL_METHOD_DETECTED` warning |
+| Line ending in `;` containing `(` not in fn-pointer pattern (Q1), no virtual qualifier | method/ctor/dtor | aggregate `METHOD_SKIPPED` info (one per struct, count in message) |
 | `<type-name>(<args>)` (no return type) | constructor | same as method |
-| `~<type-name>(<args>)` | destructor | same as method |
+| `~<type-name>(<args>)` (with optional `virtual` prefix) | destructor — if `virtual`, also mark struct as polymorphic | `METHOD_SKIPPED` info; **plus** `VIRTUAL_METHOD_DETECTED` if the destructor is virtual |
 | Line starts with `static` | static member | aggregate `STATIC_FIELD_SKIPPED` info |
 | `friend …;` | skip | none |
 | `using …;` (in-class — distinct from alias declarations collected in Stage 2) | skip | none |
@@ -245,7 +248,9 @@ Defer to [ADR-0005](0005-custom-types-strategy.md). The parser passes the extrac
 | 7 | Bitfield in struct | Mark struct, no optimization output | `BITFIELD_DETECTED` warning |
 | 8 | `#pragma pack(N)` near struct | Parse, do NOT honor pack in v1 | `PRAGMA_PACK_DETECTED` warning |
 | 9 | `__attribute__((packed))` / `[[gnu::packed]]` | Same | `PACKED_ATTRIBUTE_DETECTED` warning |
-| 10 | Method / ctor / dtor | Skip, aggregate count | `METHOD_SKIPPED` info |
+| 10 | Method / ctor / dtor (non-virtual) | Skip, aggregate count | `METHOD_SKIPPED` info |
+| 10a | **Virtual method or virtual destructor** | Skip the method; **mark struct polymorphic** → no `optimized` emitted (vtable pointer not modeled in v1.0; see [ADR-0012](0012-feature-roadmap.md) for v1.x plan) | `VIRTUAL_METHOD_DETECTED` warning (struct-level, once) |
+| 10b | Method with `override` / `final` qualifier (without explicit `virtual` on this declaration) | Same as virtual — implies an overridden virtual function | `VIRTUAL_METHOD_DETECTED` warning |
 | 11 | Static field | Skip, aggregate count | `STATIC_FIELD_SKIPPED` info |
 | 12 | Access specifier | Skip | — |
 | 13 | Friend declaration | Skip | — |
@@ -332,6 +337,16 @@ struct Derived : Base { double y; };
 ✅ `Base` parsed fully.
 ⚠️ `Derived` parsed with `INHERITANCE_IGNORED` warning. `optimized` omitted (incomplete model).
 
+### Example 4a: Virtual method (correctness gate)
+```cpp
+struct Polymorphic {
+    int x;
+    virtual void process();
+    int y;
+};
+```
+⚠️ `VIRTUAL_METHOD_DETECTED` warning. Struct is recognized as polymorphic — the implicit vtable pointer is NOT modeled in v1.0, so `optimized` is omitted. Without this detection, the tool would silently report `x` at offset 0, `y` at offset 4 — both wrong (the real layout has the vtable pointer at offset 0 pushing everything down). Variant B handles this case correctly.
+
 ### Example 5: Function pointer (Q1)
 ```cpp
 struct Handler {
@@ -417,8 +432,36 @@ struct S {
 4. **Diagnostic deduplication** is enforced at the AnalysisResult level (per [ADR-0007](0007-error-handling.md)).
 5. **Aggregated info codes** (METHOD_SKIPPED, STATIC_FIELD_SKIPPED, IN_FILE_CASCADE_USED, ANNOTATION_OVERRIDE_USED, REGISTRY_OVERRIDE_USED) emit at most once per struct, with the count or list in the `message` field.
 6. **All regular expressions live in a single header** (`src/parser/lightweight_grammar.hpp`) — easy review, easy testing, single source of truth.
-7. **Performance budget:** parse 1 KB of source in ≤ 5 ms on a modern laptop (Variant A's value proposition is real-time on every keystroke). Profile and fail CI if exceeded.
+7. **Performance budgets:**
+   - **Stage-level (parser only):** parse 1 KB of source in ≤ 5 ms on a modern laptop. Internal target for parser optimization.
+   - **End-to-end (user-facing):** parse → resolve → optimize → JSON serialize for a typical 5 KB source file in ≤ 20 ms. This is the latency the VSCode extension experiences for real-time analysis on every keystroke.
+   - Both budgets are measured by a benchmark in `test/bench/` and gated in CI; regressions > 10% versus the `main` baseline fail the build.
 8. **Structs emitted in source order** in `AnalysisResult.structs`. Stable ordering supports diff-friendly tests.
+
+## Test fixture format
+
+Each parser-test scenario lives as a directory under `test/fixtures/parser/<case_name>/`:
+
+```
+test/fixtures/parser/
+├── empty_struct/
+│   ├── input.hpp
+│   └── expected.json
+├── bitfield_skipped/
+│   ├── input.hpp
+│   └── expected.json
+├── nested_cascade/
+│   ├── input.hpp
+│   └── expected.json
+└── …
+```
+
+- **`input.hpp`** — exact C++ source the parser receives (no preprocessing).
+- **`expected.json`** — the full `AnalysisResult` JSON the parser must produce, conforming to [ADR-0003](0003-json-schema.md).
+- A test runner walks `test/fixtures/parser/`, parses each `input.hpp`, serializes the result, and compares against `expected.json`. Any mismatch fails the test with a structured diff.
+- **Updating expected output** is deliberate; never auto-generated by the runner. Each fixture change in `expected.json` is reviewed in the PR.
+
+For platform-divergent fixtures ([ADR-0013](0013-platform-test-coverage.md)): use `expected.<platform>.json` per-platform, e.g., `expected.linux.json`, `expected.windows.json`, `expected.x86_32.json`. The runner picks the matching file based on the `TargetPlatform` parameter under test. If only `expected.json` exists (no per-platform override), the test runs with the same expected output for all three platforms (Category A — platform-invariant).
 
 ## What this does NOT cover (deferred)
 
@@ -428,7 +471,7 @@ struct S {
 | `#include` resolution | Out of scope — Variant A sees only one file. Cross-file types → cascade fails → UNKNOWN_TYPE |
 | Honoring `#pragma pack` in layout calculation | Detected and warned; not modeled. Future ADR if requested. |
 | Bitfield layout | Detected and warned; not modeled. Future ADR. |
-| Vtable pointers / inheritance layout | Detected and warned; not modeled. Future ADR. |
+| Vtable pointers / inheritance layout | Detected and warned; not modeled in v1.0. See [ADR-0012](0012-feature-roadmap.md) — vtable modeling is scheduled for v1.x, full inheritance for v1.x (single) / v2.0 (multiple). |
 | Union layout | Detected and warned; not modeled. Future ADR. |
 | Member templates | UNSUPPORTED_FEATURE |
 | `auto` / `decltype(…)` fields | UNSUPPORTED_FEATURE |

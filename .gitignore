@@ -1,2 +1,61 @@
-/build
-/comments.txt
+# Build outputs
+build/
+build-*/
+out/
+dist/
+
+# Note: `.clang-tidy` IS committed (a copy of cmake/tidy/aggressive.tidy).
+#       CMake regenerates it on configure to honor STRUCT_ALIGN_TIDY_PROFILE,
+#       but the committed default makes fresh clones IDE-ready before cmake.
+#       A CI job (tidy-default-sync) verifies it stays in sync with the source.
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+CTestTestfile.cmake
+Testing/
+
+# Object files / binaries
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+
+# WASM artefacts
+*.wasm
+*.wasm.map
+
+# Editor / IDE
+.vscode/settings.json
+.vscode/.ropeproject
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Note: .vscode/launch.json and .vscode/tasks.json ARE committed
+#       so contributors get a working debugger / build setup
+
+# Node (for extension/)
+node_modules/
+*.tsbuildinfo
+extension/dist/
+extension/*.vsix
+
+# Coverage / profiling
+*.gcov
+*.gcda
+*.gcno
+coverage/
+*.profraw
+*.profdata
+
+# Personal scratch
+comments.txt
+*.local.md

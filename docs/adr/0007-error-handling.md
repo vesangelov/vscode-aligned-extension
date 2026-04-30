@@ -85,10 +85,29 @@ In release builds, a precondition violation throws `std::logic_error` (escalates
 
 | File | Current behavior | Target behavior |
 |---|---|---|
-| [src/core/types.hpp:194-196](../../src/core/types.hpp#L194-L196) | `default: throw std::invalid_argument(...)` | `assert(false && "invalid PrimitiveType");` + `__builtin_unreachable()` (or analogous in MSVC). Document the precondition in the function header. |
+| [src/core/types.hpp:194-196](../../src/core/types.hpp#L194-L196) | `default: throw std::invalid_argument(...)` | `assert(false && "invalid PrimitiveType");` followed by `STRUCT_ALIGN_UNREACHABLE();` — see "Portable utilities" below. Document the precondition in the function header. |
 | [main.cpp](../../main.cpp) (sanity asserts) | Bare `assert` in CLI | Replace with proper CLI argument parsing; failures map to Diagnostic + non-zero exit code. The current `main.cpp` is a sanity script; will be replaced per [ADR-0002](0002-file-structure.md) → `src/cli/main.cpp`. |
 | [src/core/optimizer.hpp](../../src/core/optimizer.hpp) | `OptimizationResult` already exists | Add `warnings` and `errors` fields; current call sites unchanged. |
 | [src/core/layout_engine.hpp](../../src/core/layout_engine.hpp) | `computeLayout` returns `StructLayout` | **Two options for the Developer:**<br>① Keep `computeLayout` pure (no diagnostics emitted from it) — the parser and optimizer wrap it.<br>② Change return to `LayoutResult`.<br>**Recommendation: ①** — `computeLayout` is a pure mechanical transform on already-validated `FieldInfo`. Diagnostics belong upstream (parser/resolver). |
+
+## Portable utilities
+
+Define in `src/core/portability.hpp` (header-only):
+
+```cpp
+// Hint to the optimizer that this point is unreachable. Used after assert(false)
+// in switch defaults / impossible-enum-value paths, so release builds get tight
+// codegen without UB warnings. Portable across GCC, Clang, and MSVC.
+#if defined(__GNUC__) || defined(__clang__)
+  #define STRUCT_ALIGN_UNREACHABLE() __builtin_unreachable()
+#elif defined(_MSC_VER)
+  #define STRUCT_ALIGN_UNREACHABLE() __assume(0)
+#else
+  #define STRUCT_ALIGN_UNREACHABLE() ((void)0)
+#endif
+```
+
+When the project migrates to C++23, replace with `std::unreachable()` and delete this macro.
 
 ## Diagnostic accumulation rules
 
@@ -115,6 +134,10 @@ try {
     return 1;
 } catch (const std::exception& e) {
     writeJsonWithError("INTERNAL_ERROR", e.what());
+    return 1;
+} catch (...) {
+    // Defensive — third-party libraries may throw non-std types
+    writeJsonWithError("INTERNAL_ERROR", "Unknown exception type at boundary");
     return 1;
 }
 ```

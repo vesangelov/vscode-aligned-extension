@@ -18,6 +18,9 @@ Each ADR follows the format: **Context → Options → Decision → Consequences
 | [0008](0008-configuration.md) | Configuration management (5-level cascade) | Accepted | 2026-04-30 |
 | [0009](0009-i18n.md) | Internationalization (English-only for v1) | Accepted | 2026-04-30 |
 | [0010](0010-parser-spec.md) | Lightweight parser specification (Variant A) | Accepted | 2026-04-30 |
+| [0011](0011-phase-0-setup.md) | Phase 0 setup — code style, linting, CI, build infrastructure | Accepted | 2026-04-30 |
+| [0012](0012-feature-roadmap.md) | Feature roadmap (v1.0 / v1.x / v2.0 / Variant-B-only) | Accepted | 2026-04-30 |
+| [0013](0013-platform-test-coverage.md) | Platform-parameterized test coverage | Accepted | 2026-04-30 |
 
 ## How to add a new ADR
 

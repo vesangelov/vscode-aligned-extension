@@ -25,7 +25,7 @@ CLI binary remains as a separate target for headless use (CI integration, script
 ## Consequences & implementation rules for the Developer
 
 ### Build pipeline
-- Emscripten toolchain pinned to a specific version in CI (start with `emsdk 3.1.x` LTS).
+- Emscripten toolchain pinned to **`emsdk 3.1.74`** (LTS at the time of writing). The version is stored as `EMSCRIPTEN_VERSION` in `cmake/toolchain/Emscripten.cmake` and verified at CMake configure time. CI installs this exact version; any bump is a separate PR with measured size/perf delta.
 - CMake supports both native and Emscripten builds via the `emcmake` wrapper.
 - Build outputs:
   - Native: `build/cli/struct-align` executable
@@ -51,8 +51,10 @@ CLI binary remains as a separate target for headless use (CI integration, script
 - If load fails: show a single error toast with link to docs; disable real-time analysis until reload.
 
 ### Size budget
-- `.wasm` + JS glue **≤ 500 KB** total (gzipped). If exceeded, revisit before publishing.
-- Check size in CI; fail the build on regression > 10%.
+- **Measured artefact:** the gzipped sum of the emitted `.wasm` binary AND the emitted JS glue file (`struct_align.js`). External dependencies of the VSCode extension (e.g., the `vscode` SDK) are NOT counted.
+- **Budget:** ≤ 500 KB.
+- **Components contributing to size:** core code + embind runtime (~30 KB) + exception tables (~10–15 KB) + libc++/libc bits Emscripten links in. Plan for the budget being tight; profile early.
+- Check size in CI; fail the build on regression > 10% versus the `main` baseline.
 
 ### Threading
 - **Single-threaded.** `pthread`-style WASM threads require SharedArrayBuffer + COOP/COEP headers, which VSCode webviews handle inconsistently. Analysis is fast enough single-threaded.

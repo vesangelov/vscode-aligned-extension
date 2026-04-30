@@ -72,6 +72,9 @@ If `--config <path>` is supplied: load **only** that file at layer 3; do not wal
   "schema_version": "1.0.0",          // semver, same versioning policy as ADR-0003
   "platform": "x86_64-linux",         // optional; default = host OS
   "variant": "lightweight",           // "lightweight" | "libclang"
+  "stdlib_impl": "libstdcxx",         // "libstdcxx" | "libcxx" | "msvc-stl"
+                                      //   default per host: Linux→libstdcxx, Mac→libcxx, Windows→msvc-stl
+                                      //   selects Variant A's stdlib heuristic table column (ADR-0005)
   "types": {                          // ADR-0005 type registry
     "MyOpaqueType":      { "size": 24, "align": 8 },
     "trading::OrderId":  { "size": 16, "align": 8 }
@@ -101,6 +104,7 @@ CLI flags map 1:1 to config keys, with kebab-case:
 |---|---|
 | `--platform=<p>` | `platform` |
 | `--variant=<v>` | `variant` |
+| `--stdlib-impl=<i>` | `stdlib_impl` |
 | `--libclang-path=<p>` | `libclang.path` |
 | `--compile-commands=<p>` | `libclang.compile_commands` |
 | `--timeout=<sec>` | `libclang.timeout_seconds` |
@@ -118,6 +122,7 @@ Convention: `STRUCT_ALIGN_<UPPERCASE_KEY>`, with `__` (double underscore) repres
 |---|---|
 | `STRUCT_ALIGN_PLATFORM` | `platform` |
 | `STRUCT_ALIGN_VARIANT` | `variant` |
+| `STRUCT_ALIGN_STDLIB_IMPL` | `stdlib_impl` |
 | `STRUCT_ALIGN_LIBCLANG__PATH` | `libclang.path` |
 | `STRUCT_ALIGN_LIBCLANG__COMPILE_COMMANDS` | `libclang.compile_commands` |
 | `STRUCT_ALIGN_LOGGING__LEVEL` | `logging.level` |
@@ -126,7 +131,12 @@ Convention: `STRUCT_ALIGN_<UPPERCASE_KEY>`, with `__` (double underscore) repres
 
 ## VSCode extension wiring
 
-The extension reads VSCode settings under `structAlign.*` and translates them to **CLI flags** when invoking the CLI subprocess (Variant B), or to **direct API parameters** when invoking the WASM module (Variant A).
+The extension translates VSCode settings under `structAlign.*` into the active variant's call protocol:
+
+- **Variant A (WASM, in-process):** translates settings into a `Config` object passed via embind to the loaded WASM module. **No subprocess is spawned.** All exchange is in-process JS ↔ WASM.
+- **Variant B (libclang, subprocess):** translates settings into CLI flags when spawning the `struct-align --mode=clang` subprocess.
+
+Both paths produce the same effective `Config`; only the delivery mechanism differs.
 
 VSCode settings ↔ config key mapping is 1:1:
 

@@ -1,0 +1,62 @@
+---
+Language: Cpp
+BasedOnStyle: Microsoft
+
+# Indentation
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ContinuationIndentWidth: 4
+NamespaceIndentation: None
+AccessModifierOffset: -4
+
+# Line length
+ColumnLimit: 100
+
+# Braces (Allman)
+BreakBeforeBraces: Allman
+Cpp11BracedListStyle: false
+
+# Pointers / references
+PointerAlignment: Left
+ReferenceAlignment: Pointer
+
+# Includes
+SortIncludes: CaseInsensitive
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^"core/'
+    Priority: 1
+  - Regex: '^"parser/'
+    Priority: 2
+  - Regex: '^"cli/'
+    Priority: 3
+  - Regex: '^"wasm/'
+    Priority: 4
+  - Regex: '^<.*\.hpp>'
+    Priority: 5
+  - Regex: '^<.*>'
+    Priority: 6
+
+# Functions
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortLambdasOnASingleLine: All
+AlwaysBreakTemplateDeclarations: Yes
+
+# Spacing
+SpaceAfterTemplateKeyword: true
+SpaceBeforeParens: ControlStatements
+SpaceBeforeRangeBasedForLoopColon: true
+SpacesInAngles: Never
+SpacesInParentheses: false
+
+# Wrapping
+BinPackArguments: false
+BinPackParameters: false
+AlignAfterOpenBracket: Align
+
+# Misc
+FixNamespaceComments: true
+ReflowComments: true

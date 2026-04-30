@@ -1,0 +1,260 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 4 * * *'   # Daily 04:00 UTC — catches dependency rot
+
+# Cancel in-progress runs of this workflow on the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EMSCRIPTEN_VERSION: "3.1.74"
+  CMAKE_BUILD_TYPE: Release
+
+jobs:
+  # ─── Job 1: native build + tests on Linux (gcc-12 + clang-15 matrix) ──────
+  native-linux:
+    name: native-linux (${{ matrix.compiler }})
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc-12, clang-15]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain (${{ matrix.compiler }})
+        run: |
+          sudo apt-get update
+          if [ "${{ matrix.compiler }}" = "gcc-12" ]; then
+            sudo apt-get install -y gcc-12 g++-12
+            echo "CC=gcc-12"  >> $GITHUB_ENV
+            echo "CXX=g++-12" >> $GITHUB_ENV
+          else
+            sudo apt-get install -y clang-15
+            echo "CC=clang-15"   >> $GITHUB_ENV
+            echo "CXX=clang++-15" >> $GITHUB_ENV
+          fi
+
+      - name: Install libclang-dev (Variant B)
+        run: sudo apt-get install -y libclang-dev
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-linux-${{ matrix.compiler }}-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-${{ matrix.compiler }}-
+
+      - name: Configure
+        run: cmake -S . -B build -DBUILD_TESTS=ON -DBUILD_CLI=ON
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  # ─── Job 2: native build + tests on macOS ─────────────────────────────────
+  native-mac:
+    name: native-mac
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DBUILD_TESTS=ON -DBUILD_CLI=ON
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  # ─── Job 3: native build + tests on Windows (MSVC) ────────────────────────
+  native-windows:
+    name: native-windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DBUILD_TESTS=ON -DBUILD_CLI=ON
+        shell: pwsh
+
+      - name: Build
+        run: cmake --build build --config Release -j
+        shell: pwsh
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -C Release
+        shell: pwsh
+
+  # ─── Job 4: WASM build + size gate (Phase 3+ — gated on src/wasm) ─────────
+  wasm-build:
+    name: wasm-build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check WASM target exists
+        id: check
+        run: |
+          if [ -f src/wasm/CMakeLists.txt ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "::notice::WASM target not yet present (Phase 3 deliverable). Skipping."
+          fi
+
+      - name: Setup Emscripten
+        if: steps.check.outputs.exists == 'true'
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.EMSCRIPTEN_VERSION }}
+          actions-cache-folder: 'emsdk-cache'
+
+      - name: Configure (WASM)
+        if: steps.check.outputs.exists == 'true'
+        run: emcmake cmake -S . -B build-wasm -DBUILD_WASM=ON -DBUILD_CLI=OFF -DBUILD_TESTS=OFF
+
+      - name: Build (WASM)
+        if: steps.check.outputs.exists == 'true'
+        run: emmake cmake --build build-wasm -j
+
+      - name: Check WASM size budget (≤ 500 KB gzipped)
+        if: steps.check.outputs.exists == 'true'
+        run: |
+          set -euo pipefail
+          WASM=$(find build-wasm -name '*.wasm' | head -1)
+          JS=$(find build-wasm -name 'struct_align.js' | head -1)
+          if [ -z "$WASM" ] || [ -z "$JS" ]; then
+            echo "::error::WASM or JS glue file not found"
+            exit 1
+          fi
+          GZ=$(cat "$WASM" "$JS" | gzip -c | wc -c)
+          echo "Combined gzipped size: $GZ bytes"
+          if [ "$GZ" -gt 512000 ]; then
+            echo "::error::WASM size budget exceeded: $GZ > 512000"
+            exit 1
+          fi
+
+  # ─── Job 5: format check (clang-format) ───────────────────────────────────
+  format-check:
+    name: format-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang-format
+        run: sudo apt-get update && sudo apt-get install -y clang-format-15
+
+      - name: Run clang-format --dry-run
+        run: |
+          set -euo pipefail
+          FILES=$(find src test -name '*.hpp' -o -name '*.cpp' 2>/dev/null || true)
+          if [ -z "$FILES" ]; then
+            echo "::notice::No C++ files found yet."
+            exit 0
+          fi
+          clang-format-15 --dry-run -Werror $FILES
+
+  # ─── Job 6: tidy-default-sync (verifies committed .clang-tidy is fresh) ───
+  tidy-default-sync:
+    name: tidy-default-sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare .clang-tidy with cmake/tidy/aggressive.tidy
+        run: |
+          if ! diff -u .clang-tidy cmake/tidy/aggressive.tidy; then
+            echo "::error::.clang-tidy has drifted from cmake/tidy/aggressive.tidy."
+            echo "::error::Run: cp cmake/tidy/aggressive.tidy .clang-tidy && commit"
+            exit 1
+          fi
+
+  # ─── Job 7: tidy check (clang-tidy aggressive) ────────────────────────────
+  tidy-check:
+    name: tidy-check
+    runs-on: ubuntu-22.04
+    needs: tidy-default-sync
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-tidy-15 libclang-dev gcc-12 g++-12
+          echo "CC=gcc-12"  >> $GITHUB_ENV
+          echo "CXX=g++-12" >> $GITHUB_ENV
+
+      - name: Configure (generates compile_commands.json)
+        run: cmake -S . -B build -DBUILD_TESTS=ON -DBUILD_CLI=ON
+
+      - name: Run clang-tidy on changed files
+        run: |
+          set -euo pipefail
+          FILES=$(find src test -name '*.hpp' -o -name '*.cpp' 2>/dev/null || true)
+          if [ -z "$FILES" ]; then
+            echo "::notice::No C++ files found yet."
+            exit 0
+          fi
+          clang-tidy-15 -p build $FILES
+
+  # ─── Job 8: schema validation (Phase 2+ — gated on docs/schema/) ──────────
+  schema-validation:
+    name: schema-validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check schema files exist
+        id: check
+        run: |
+          if [ -f docs/schema/struct-align.schema.json ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "::notice::Schema files not yet authored (Phase 2 deliverable). Skipping."
+          fi
+
+      - name: Setup Node
+        if: steps.check.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install ajv-cli
+        if: steps.check.outputs.exists == 'true'
+        run: npm install -g ajv-cli ajv-formats
+
+      - name: Build CLI
+        if: steps.check.outputs.exists == 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y g++-12
+          export CXX=g++-12
+          cmake -S . -B build -DBUILD_TESTS=OFF -DBUILD_CLI=ON
+          cmake --build build -j
+
+      - name: Validate fixture outputs against schema
+        if: steps.check.outputs.exists == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p schema-out
+          for fixture in test/fixtures/parser/*/input.hpp; do
+            [ -f "$fixture" ] || continue
+            name=$(basename "$(dirname "$fixture")")
+            ./build/struct-align-cli --json "$fixture" > "schema-out/$name.json"
+            ajv validate \
+              -s docs/schema/struct-align.schema.json \
+              -d "schema-out/$name.json" \
+              --spec=draft2020 \
+              -c ajv-formats
+          done

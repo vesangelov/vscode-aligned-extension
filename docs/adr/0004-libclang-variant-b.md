@@ -149,15 +149,15 @@ Variant B must work on all three OSes from MVP. None is deferred to v2. Each OS 
 - Path handling: use wide-char Win32 APIs (`LoadLibraryW`) — paths can contain non-ASCII characters in user profile names.
 - Path separator normalization in `compile_commands.json` (forward vs backslashes).
 
-### CI matrix (mandatory for Variant B)
+### CI coverage
 
-| OS | Runner | libclang source | Required green |
-|---|---|---|---|
-| Ubuntu 22.04 | `ubuntu-latest` | `apt install libclang-dev` | ✅ |
-| macOS 14 | `macos-latest` | Xcode CLT bundled | ✅ |
-| Windows Server 2022 | `windows-latest` | `choco install llvm` (faster than winget in CI) | ✅ |
+The `native-linux` / `native-mac` / `native-windows` jobs defined in [ADR-0011 §"CI pipeline"](0011-phase-0-setup.md) are the source of truth for Variant B testing. Each native job builds with `BUILD_LIBCLANG_PARSER=ON`, runs the libclang test suite, and provides the libclang installation per OS:
 
-A PR that breaks any of the three is **not mergeable** — Windows is not best-effort.
+- Ubuntu (`ubuntu-22.04`): `apt install libclang-dev`
+- macOS (`macos-14`): Xcode CLT bundled libclang
+- Windows (`windows-2022`): `choco install llvm` (faster than `winget` in CI)
+
+A PR that breaks any of the three is **not mergeable** — Windows is not best-effort. CI matrix changes happen in [ADR-0011](0011-phase-0-setup.md), not here.
 
 ## Risks & mitigations
 
