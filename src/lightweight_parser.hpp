@@ -1,0 +1,6 @@
+#ifndef LIGHTWEIGHT_PARSER_HPP
+#define LIGHTWEIGHT_PARSER_HPP
+
+#include <string>
+
+#endif // LIGHTWEIGHT_PARSER_HPP
