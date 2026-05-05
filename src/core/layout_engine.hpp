@@ -1,0 +1,82 @@
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include "core/types.hpp"
+
+struct FieldLayout
+{
+    std::string   name;             // field name
+    PrimitiveType type;              // field type
+    std::size_t   size;              // sizeof of the field
+    std::size_t   alignment;         // alignof of the field
+    std::size_t   offset;            // offset from the start of the struct
+    std::size_t   padding_before;    // padding inserted BEFORE this field
+    std::size_t   original_index;    // original position in the declaration
+};
+
+struct StructLayout
+{
+    std::string              struct_name;       // struct name
+    std::vector<FieldLayout> fields;            // layout of every field
+    std::size_t              total_size;        // sizeof of the entire struct
+    std::size_t              total_alignment;   // alignof of the entire struct
+    std::size_t              total_padding;     // total padding (incl. trailing)
+    std::size_t              trailing_padding;  // padding after the last field
+    std::size_t              useful_data_size;  // sum of sizeof of all fields (no padding)
+};
+
+inline StructLayout computeLayout(const std::string& struct_name,
+                                  const std::vector<FieldInfo>& fields)
+{
+    StructLayout layout;
+    layout.struct_name        = struct_name;
+    std::size_t offset         = 0;
+    std::size_t maxAlignment   = 1;
+    std::size_t totalPadding   = 0;
+    std::size_t usefulDataSize = 0;
+
+    for (std::size_t i = 0; i < fields.size(); ++i)
+    {
+        const auto& field = fields[i];
+        std::size_t align = field.type_info.alignment;
+        maxAlignment      = std::max(maxAlignment, align);
+
+        // Padding required to align the next field.
+        std::size_t remainder = offset % align;
+        std::size_t padding   = (remainder == 0) ? 0 : (align - remainder);
+
+        FieldLayout fl;
+        fl.name           = field.name;
+        fl.type           = field.type;
+        fl.size           = field.type_info.size;
+        fl.alignment      = align;
+        fl.offset         = offset + padding;
+        fl.padding_before = padding;
+        fl.original_index = field.original_index;
+
+        totalPadding   += padding;
+        usefulDataSize += field.type_info.size;
+        offset = fl.offset + fl.size;
+
+        layout.fields.push_back(fl);
+    }
+
+    // Trailing padding — total struct size must be a multiple of maxAlignment.
+    std::size_t remainder       = offset % maxAlignment;
+    std::size_t trailingPadding = (remainder == 0) ? 0 : (maxAlignment - remainder);
+    std::size_t totalSize       = offset + trailingPadding;
+
+    totalPadding += trailingPadding;
+
+    layout.total_size       = totalSize;
+    layout.total_alignment  = maxAlignment;
+    layout.total_padding    = totalPadding;
+    layout.trailing_padding = trailingPadding;
+    layout.useful_data_size = usefulDataSize;
+
+    return layout;
+}

@@ -1,13 +1,14 @@
-#ifndef TYPES_HPP
-#define TYPES_HPP
+#pragma once
 
+#include <cassert>
 #include <cstdint>
+#include <cstddef>
 #include <string>
 #include <string_view>
-#include <cassert>
-#include <stdexcept>
 
-enum class PrimitiveType : uint8_t
+#include "core/portability.hpp"
+
+enum class PrimitiveType : std::uint8_t
 {
     BOOL = 0,
     CHAR,
@@ -37,7 +38,7 @@ enum class PrimitiveType : uint8_t
     CUSTOM_TYPE
 };
 
-enum class TargetPlatform : uint8_t
+enum class TargetPlatform : std::uint8_t
 {
     X86_64_LINUX = 0,
     X86_64_WINDOWS,
@@ -52,12 +53,11 @@ struct TypeInfo
 
 struct FieldInfo
 {
-    std::string name;           // име на полето
-    PrimitiveType type;         // тип
-    TypeInfo type_info;         // size + alignment (може да е custom)
-    std::size_t original_index; // позиция в оригиналната декларация
+    std::string   name;            // field name
+    PrimitiveType type;            // field type tag
+    TypeInfo      type_info;       // size + alignment (may come from a custom resolver)
+    std::size_t   original_index;  // position in the original declaration
 };
-
 
 constexpr std::string_view toString(PrimitiveType type)
 {
@@ -89,8 +89,9 @@ constexpr std::string_view toString(PrimitiveType type)
         case PrimitiveType::SIZE_T:      return "size_t";
         case PrimitiveType::PTRDIFF_T:   return "ptrdiff_t";
         case PrimitiveType::CUSTOM_TYPE: return "custom";
-        default:                         return "<unknown>";
     }
+    assert(false && "unreachable: PrimitiveType enumeration exhausted");
+    STRUCT_ALIGN_UNREACHABLE();
 }
 
 constexpr std::string_view toString(TargetPlatform platform)
@@ -100,81 +101,89 @@ constexpr std::string_view toString(TargetPlatform platform)
         case TargetPlatform::X86_64_LINUX:   return "x86_64-linux";
         case TargetPlatform::X86_64_WINDOWS: return "x86_64-windows";
         case TargetPlatform::X86_32:         return "x86_32";
-        default:                             return "<unknown>";
     }
+    assert(false && "unreachable: TargetPlatform enumeration exhausted");
+    STRUCT_ALIGN_UNREACHABLE();
 }
 
+// Precondition: `type` is one of the primitive enumerators (NOT CUSTOM_TYPE).
+// CUSTOM_TYPE has no intrinsic size; the caller must use the TypeResolver
+// (see ADR-0005) for non-primitive types. Calling this with CUSTOM_TYPE is
+// a programmer bug, not user input — see ADR-0007.
 constexpr TypeInfo getTypeInfo(PrimitiveType type, TargetPlatform platform)
 {
-    TypeInfo info;
+    assert(type != PrimitiveType::CUSTOM_TYPE
+           && "getTypeInfo precondition violated: CUSTOM_TYPE has no intrinsic size");
+
+    TypeInfo info{0, 0};
     switch (type)
     {
         case PrimitiveType::BOOL:
         case PrimitiveType::CHAR:
         case PrimitiveType::UCHAR:
-            info.size = 1;
+            info.size      = 1;
             info.alignment = 1;
             break;
         case PrimitiveType::SHORT:
         case PrimitiveType::USHORT:
-            info.size = 2;
+            info.size      = 2;
             info.alignment = 2;
             break;
         case PrimitiveType::INT:
         case PrimitiveType::UINT:
         case PrimitiveType::FLOAT:
-            info.size = 4;
+            info.size      = 4;
             info.alignment = 4;
             break;
         case PrimitiveType::LONG:
         case PrimitiveType::ULONG:
-            if(platform == TargetPlatform::X86_64_LINUX)
+            if (platform == TargetPlatform::X86_64_LINUX)
             {
-                info.size = 8;
+                info.size      = 8;
                 info.alignment = 8;
             }
             else
             {
-                info.size = 4;
+                info.size      = 4;
                 info.alignment = 4;
             }
             break;
         case PrimitiveType::LONGLONG:
         case PrimitiveType::ULONGLONG:
         case PrimitiveType::DOUBLE:
-            info.size = 8;
+            info.size      = 8;
             info.alignment = 8;
             break;
         case PrimitiveType::LONG_DOUBLE:
             if (platform == TargetPlatform::X86_64_WINDOWS)
             {
-                info.size = 8;
+                info.size      = 8;
                 info.alignment = 8;
             }
             else
             {
-                info.size = 16;
+                info.size      = 16;
                 info.alignment = 16;
             }
             break;
         case PrimitiveType::INT8:
         case PrimitiveType::UINT8:
-            info.size = 1;
+            info.size      = 1;
             info.alignment = 1;
             break;
         case PrimitiveType::INT16:
         case PrimitiveType::UINT16:
-            info.size = 2;
+            info.size      = 2;
             info.alignment = 2;
             break;
         case PrimitiveType::INT32:
         case PrimitiveType::UINT32:
-            info.size = 4;
+            info.size      = 4;
             info.alignment = 4;
             break;
         case PrimitiveType::INT64:
         case PrimitiveType::UINT64:
-            info.size = 8;
+            info.size      = 8;
             info.alignment = 8;
             break;
         case PrimitiveType::POINTER:
@@ -182,21 +191,20 @@ constexpr TypeInfo getTypeInfo(PrimitiveType type, TargetPlatform platform)
         case PrimitiveType::PTRDIFF_T:
             if (platform == TargetPlatform::X86_32)
             {
-                info.size = 4;
+                info.size      = 4;
                 info.alignment = 4;
             }
             else
             {
-                info.size = 8;
+                info.size      = 8;
                 info.alignment = 8;
             }
             break;
-        default:
-            throw std::invalid_argument("Unknown Primitive type!");
-            break;
+        case PrimitiveType::CUSTOM_TYPE:
+            // Unreachable per the precondition above.
+            assert(false && "CUSTOM_TYPE is forbidden by precondition");
+            STRUCT_ALIGN_UNREACHABLE();
     }
 
     return info;
 }
-
-#endif // TYPES_HPP
