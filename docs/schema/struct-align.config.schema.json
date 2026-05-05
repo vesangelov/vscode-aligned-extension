@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/struct-align/struct-align/schemas/config.schema.json",
+  "title": "struct-align configuration file",
+  "description": "Schema for `struct-align.config.json` (project) and the user-global config. Used at any of the 5 cascade layers per ADR-0008.",
+  "type": "object",
+  "required": ["schema_version"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "description": "Semver. Tooling refuses layers whose major version differs from its own.",
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "platform": {
+      "description": "Optional. Default = host OS.",
+      "type": "string",
+      "enum": ["x86_64-linux", "x86_64-windows", "x86_32"]
+    },
+    "variant": {
+      "type": "string",
+      "enum": ["lightweight", "libclang"],
+      "default": "lightweight"
+    },
+    "stdlib_impl": {
+      "description": "Selects which stdlib heuristic table column to use (ADR-0005). Default per host: Linux→libstdcxx, macOS→libcxx, Windows→msvc-stl.",
+      "type": "string",
+      "enum": ["libstdcxx", "libcxx", "msvc-stl"]
+    },
+    "types": {
+      "description": "Custom type registry — ADR-0005 layer 7. Object merge across cascade layers.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/TypeEntry" }
+    },
+    "libclang": { "$ref": "#/$defs/LibclangConfig" },
+    "logging":  { "$ref": "#/$defs/LoggingConfig" },
+    "output":   { "$ref": "#/$defs/OutputConfig" }
+  },
+
+  "$defs": {
+    "TypeEntry": {
+      "type": "object",
+      "required": ["size", "align"],
+      "additionalProperties": false,
+      "properties": {
+        "size":  { "type": "integer", "minimum": 0 },
+        "align": { "type": "integer", "minimum": 1 }
+      }
+    },
+
+    "LibclangConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "Absolute path to libclang.so / .dylib / .dll. Overrides auto-detection (ADR-0004).",
+          "type": "string"
+        },
+        "compile_commands": {
+          "description": "Path to compile_commands.json. Default: auto-discover.",
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 5
+        }
+      }
+    },
+
+    "LoggingConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": ["trace", "debug", "info", "warn", "error", "off"],
+          "default": "info"
+        }
+      }
+    },
+
+    "OutputConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": ["text", "json"],
+          "default": "text"
+        },
+        "padding_percentage_threshold": {
+          "description": "Suggest reorder only if original padding ≥ N% of total size. Default 5 per ADR-0010 Q6.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 5
+        }
+      }
+    }
+  }
+}
