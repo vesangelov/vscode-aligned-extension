@@ -36,18 +36,38 @@ target_include_directories(struct-align-core INTERFACE
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/struct-align>)
 target_compile_features(struct-align-core INTERFACE cxx_std_20)
 
-# ─── CLI ──────────────────────────────────────────────────────────────────────
-# Phase 1 migration moves the entry point to src/cli/main.cpp; until then we
-# build from the legacy root-level main.cpp so the build stays green.
+# ─── CLI subsystem ────────────────────────────────────────────────────────────
+# Native-only (filesystem + getenv). Header-only core does NOT depend on this.
+# WASM target skips the whole subsystem.
 if(BUILD_CLI AND NOT EMSCRIPTEN)
-    if(EXISTS "${CMAKE_SOURCE_DIR}/src/cli/main.cpp")
-        add_executable(struct-align-cli src/cli/main.cpp)
-    elseif(EXISTS "${CMAKE_SOURCE_DIR}/main.cpp")
-        add_executable(struct-align-cli main.cpp)
+    # JSON dependency for config loading (ADR-0008).
+    include(FetchContent)
+    FetchContent_Declare(
+        nlohmann_json
+        GIT_REPOSITORY https://github.com/nlohmann/json.git
+        GIT_TAG        v3.11.3
+    )
+    set(JSON_BuildTests OFF CACHE INTERNAL "")
+    FetchContent_MakeAvailable(nlohmann_json)
+
+    # Static library hosting CLI building blocks (config loader, etc.). The
+    # eventual `struct-align-cli` executable links this; tests link it too.
+    if(EXISTS "${CMAKE_SOURCE_DIR}/src/cli/config_loader.cpp")
+        add_library(struct-align-cli-lib STATIC src/cli/config_loader.cpp)
+        target_include_directories(struct-align-cli-lib PUBLIC src)
+        target_link_libraries(struct-align-cli-lib
+            PUBLIC  struct-align-core
+            PRIVATE nlohmann_json::nlohmann_json)
     endif()
 
-    if(TARGET struct-align-cli)
-        target_link_libraries(struct-align-cli PRIVATE struct-align-core)
+    # CLI executable — only when src/cli/main.cpp exists (Phase 2 deliverable).
+    if(EXISTS "${CMAKE_SOURCE_DIR}/src/cli/main.cpp")
+        add_executable(struct-align-cli src/cli/main.cpp)
+        if(TARGET struct-align-cli-lib)
+            target_link_libraries(struct-align-cli PRIVATE struct-align-cli-lib)
+        else()
+            target_link_libraries(struct-align-cli PRIVATE struct-align-core)
+        endif()
     endif()
 endif()
 
@@ -99,6 +119,17 @@ if(BUILD_TESTS)
 
         include(GoogleTest)
         gtest_discover_tests(layout_tests)
+    endif()
+
+    # CLI subsystem tests (config loader, etc.). Skipped when CLI is disabled
+    # (e.g., WASM builds) or when the loader source has not yet been authored.
+    if(TARGET struct-align-cli-lib
+       AND EXISTS "${CMAKE_SOURCE_DIR}/test/cli/test_config_loader.cpp")
+        add_executable(config_loader_tests test/cli/test_config_loader.cpp)
+        target_link_libraries(config_loader_tests
+            PRIVATE struct-align-cli-lib GTest::gtest_main)
+        include(GoogleTest)
+        gtest_discover_tests(config_loader_tests)
     endif()
 endif()
 
