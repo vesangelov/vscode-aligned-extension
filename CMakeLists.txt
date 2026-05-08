@@ -131,6 +131,16 @@ if(BUILD_TESTS)
         include(GoogleTest)
         gtest_discover_tests(config_loader_tests)
     endif()
+
+    # Parser tests (Stage 1, 2, 3, 4 as they ship). Header-only — link only
+    # against struct-align-core.
+    if(EXISTS "${CMAKE_SOURCE_DIR}/test/parser/test_lex_stage.cpp")
+        add_executable(lex_stage_tests test/parser/test_lex_stage.cpp)
+        target_link_libraries(lex_stage_tests
+            PRIVATE struct-align-core GTest::gtest_main)
+        include(GoogleTest)
+        gtest_discover_tests(lex_stage_tests)
+    endif()
 endif()
 
 # ─── Install & package config ─────────────────────────────────────────────────
