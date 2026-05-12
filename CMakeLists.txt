@@ -162,6 +162,20 @@ if(BUILD_TESTS)
         include(GoogleTest)
         gtest_discover_tests(resolve_stage_tests)
     endif()
+
+    # End-to-end fixture runner — depends on nlohmann/json (only available
+    # when BUILD_CLI is ON, since it's pulled by the CLI subsystem).
+    if(EXISTS "${CMAKE_SOURCE_DIR}/test/parser/test_parser_fixtures.cpp"
+       AND TARGET nlohmann_json::nlohmann_json)
+        add_executable(parser_fixture_tests test/parser/test_parser_fixtures.cpp)
+        target_link_libraries(parser_fixture_tests
+            PRIVATE struct-align-core GTest::gtest_main
+                    nlohmann_json::nlohmann_json)
+        target_compile_definitions(parser_fixture_tests PRIVATE
+            STRUCT_ALIGN_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/parser")
+        include(GoogleTest)
+        gtest_discover_tests(parser_fixture_tests)
+    endif()
 endif()
 
 # ─── Install & package config ─────────────────────────────────────────────────
