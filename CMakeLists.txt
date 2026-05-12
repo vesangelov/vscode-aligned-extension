@@ -141,6 +141,27 @@ if(BUILD_TESTS)
         include(GoogleTest)
         gtest_discover_tests(lex_stage_tests)
     endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/test/parser/test_scope_stage.cpp")
+        add_executable(scope_stage_tests test/parser/test_scope_stage.cpp)
+        target_link_libraries(scope_stage_tests
+            PRIVATE struct-align-core GTest::gtest_main)
+        include(GoogleTest)
+        gtest_discover_tests(scope_stage_tests)
+    endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/test/parser/test_field_stage.cpp")
+        add_executable(field_stage_tests test/parser/test_field_stage.cpp)
+        target_link_libraries(field_stage_tests
+            PRIVATE struct-align-core GTest::gtest_main)
+        include(GoogleTest)
+        gtest_discover_tests(field_stage_tests)
+    endif()
+    if(EXISTS "${CMAKE_SOURCE_DIR}/test/parser/test_resolve_stage.cpp")
+        add_executable(resolve_stage_tests test/parser/test_resolve_stage.cpp)
+        target_link_libraries(resolve_stage_tests
+            PRIVATE struct-align-core GTest::gtest_main)
+        include(GoogleTest)
+        gtest_discover_tests(resolve_stage_tests)
+    endif()
 endif()
 
 # ─── Install & package config ─────────────────────────────────────────────────

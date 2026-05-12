@@ -1,0 +1,287 @@
+#pragma once
+
+#include <algorithm>
+#include <ctime>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/analysis_result.hpp"
+#include "core/config.hpp"
+#include "core/layout_engine.hpp"
+#include "core/optimizer.hpp"
+#include "core/types.hpp"
+#include "parser/field_stage.hpp"
+#include "parser/lex_stage.hpp"
+#include "parser/resolve_stage.hpp"
+#include "parser/scope_stage.hpp"
+
+// Pipeline orchestrator — runs all parser stages and the optimizer to build
+// a complete core::AnalysisResult (ADR-0003 shape) ready for the reporter.
+//
+//   source ──► Stage 1 (lex)    ──► clean_source + annotations
+//          ──► Stage 2 (scope)  ──► scopes + typedefs
+//   per scope (deepest first for cascade):
+//          ──► Stage 3 (field)  ──► ParsedFields
+//          ──► Stage 4 (resolve)──► ResolvedFields (FieldInfo + kind)
+//          ──► computeLayout    ──► StructLayout
+//          ──► optimizeLayout   ──► OptimizationResult  (when permitted)
+//          ──► StructAnalysis   ──► added to result.structs
+
+namespace core::parser
+{
+
+namespace detail
+{
+
+inline std::string isoTimestampNow()
+{
+    const std::time_t t = std::time(nullptr);
+    std::tm tm_buf{};
+#if defined(_WIN32)
+    gmtime_s(&tm_buf, &t);
+#else
+    gmtime_r(&t, &tm_buf);
+#endif
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm_buf);
+    return std::string(buf);
+}
+
+inline std::string scopeKindToString(ScopeInfo::Kind k)
+{
+    switch (k)
+    {
+        case ScopeInfo::Kind::Struct: return "struct";
+        case ScopeInfo::Kind::Class:  return "class";
+        case ScopeInfo::Kind::Union:  return "union";
+    }
+    return "struct";
+}
+
+inline std::string resolutionKindToString(ResolutionKind k)
+{
+    switch (k)
+    {
+        case ResolutionKind::Primitive:       return "primitive";
+        case ResolutionKind::Pointer:         return "pointer";
+        case ResolutionKind::Array:           return "array";
+        case ResolutionKind::Bitfield:        return "bitfield";
+        case ResolutionKind::CustomAnnotated: return "custom-annotated";
+        case ResolutionKind::CustomStdlib:    return "custom-stdlib";
+        case ResolutionKind::CustomCascade:   return "custom-cascade";
+        case ResolutionKind::CustomRegistry:  return "custom-registry";
+    }
+    return "primitive";
+}
+
+inline int scopeDepth(const std::vector<ScopeInfo>& scopes, int idx)
+{
+    int d = 0;
+    while (idx >= 0 && static_cast<std::size_t>(idx) < scopes.size())
+    {
+        const int parent = scopes[static_cast<std::size_t>(idx)].parent_index;
+        if (parent < 0) break;
+        idx = parent;
+        ++d;
+    }
+    return d;
+}
+
+// Build an EmittedLayout (JSON-shaped) from the StructLayout + resolved-field
+// kinds. The two are aligned 1:1 by index.
+inline core::EmittedLayout buildEmittedLayout(const StructLayout&  layout,
+                                              const ResolveResult& resolved)
+{
+    core::EmittedLayout out;
+    out.total_size       = layout.total_size;
+    out.total_alignment  = layout.total_alignment;
+    out.total_padding    = layout.total_padding;
+    out.useful_data_size = layout.useful_data_size;
+    out.trailing_padding = layout.trailing_padding;
+    out.padding_percentage = (layout.total_size > 0)
+        ? (100.0 * static_cast<double>(layout.total_padding)
+           / static_cast<double>(layout.total_size))
+        : 0.0;
+
+    for (std::size_t i = 0; i < layout.fields.size(); ++i)
+    {
+        const auto& fl = layout.fields[i];
+
+        core::EmittedFieldLayout f;
+        f.name           = fl.name;
+        f.type           = std::string(toString(fl.type));
+        f.size           = fl.size;
+        f.alignment      = fl.alignment;
+        f.offset         = fl.offset;
+        f.padding_before = fl.padding_before;
+        f.original_index = fl.original_index;
+
+        if (i < resolved.fields.size())
+        {
+            f.kind = resolutionKindToString(resolved.fields[i].kind);
+            if (resolved.fields[i].source_line > 0)
+                f.source_line = resolved.fields[i].source_line;
+        }
+        else
+        {
+            f.kind = "primitive";
+        }
+
+        out.fields.push_back(std::move(f));
+    }
+    return out;
+}
+
+} // namespace detail
+
+inline core::AnalysisResult analyzeSource(std::string_view    source,
+                                          const std::string&  filename,
+                                          const core::Config& config)
+{
+    core::AnalysisResult result;
+    result.platform              = std::string(toString(config.platform));
+    result.input.file            = filename;
+    result.input.analyzed_at     = detail::isoTimestampNow();
+    result.generator.variant     = (config.variant == core::Variant::Lightweight)
+                                       ? "lightweight" : "libclang";
+
+    // Stage 1 — lexical preprocessing.
+    LexResult lex = lexicalPreprocess(source, filename, result);
+    if (!result.errors.empty())
+        return result; // PARSE_ERROR / unterminated literal — bail out cleanly.
+
+    // Stage 2 — scope discovery.
+    ScopeResult scopes = discoverScopes(lex.clean_source, filename, result);
+
+    if (scopes.scopes.empty())
+        return result; // No structs to analyze; warnings/errors already on result.
+
+    // Cascade cache (populated as scopes resolve).
+    CascadeLookup cascade;
+
+    // Process scopes in deepest-first order so nested types are cached before
+    // their parents reference them via in-file cascade.
+    std::vector<int> order;
+    order.reserve(scopes.scopes.size());
+    for (int i = 0; i < static_cast<int>(scopes.scopes.size()); ++i)
+        order.push_back(i);
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
+        const int da = detail::scopeDepth(scopes.scopes, a);
+        const int db = detail::scopeDepth(scopes.scopes, b);
+        if (da != db) return da > db;
+        return a < b;
+    });
+
+    std::vector<core::StructAnalysis> analyses(scopes.scopes.size());
+
+    for (int idx : order)
+    {
+        const ScopeInfo& scope = scopes.scopes[static_cast<std::size_t>(idx)];
+
+        // Stage 3 — field classification.
+        FieldsResult fields = classifyFields(lex.clean_source, scope, filename, result);
+
+        // Stage 4 — type resolution.
+        TypeResolver resolver(config.platform, config.stdlib_impl,
+                              scopes.typedefs, config.types,
+                              lex.annotations, cascade);
+        ResolveResult resolved = resolver.resolveAll(fields, scope.name, filename, result);
+
+        // Build FieldInfo list for the layout engine.
+        std::vector<FieldInfo> fi_list;
+        fi_list.reserve(resolved.fields.size());
+        for (const auto& rf : resolved.fields)
+            fi_list.push_back(rf.info);
+
+        // Compute the original layout.
+        const StructLayout layout = computeLayout(scope.name, fi_list);
+
+        // Decide whether to compute the optimized layout. Per ADR-0010 /
+        // ADR-0012, several conditions exclude a struct from optimization.
+        const bool exclude_optimization =
+               fields.has_bitfield
+            || fields.is_polymorphic
+            || resolved.has_unknown_type
+            || scope.has_inheritance
+            || scope.is_pragma_packed
+            || scope.is_attribute_packed
+            || scope.has_preprocessor_in_body;
+
+        // Assemble StructAnalysis.
+        core::StructAnalysis sa;
+        sa.name = scope.name;
+        if (!scope.qualified_name.empty() && scope.qualified_name != scope.name)
+            sa.qualified_name = scope.qualified_name;
+        sa.kind                       = detail::scopeKindToString(scope.kind);
+        sa.source_location.file       = filename;
+        sa.source_location.line       = scope.source_line;
+        sa.source_location.column     = 0;
+        sa.original                   = detail::buildEmittedLayout(layout, resolved);
+
+        if (!exclude_optimization && !resolved.fields.empty())
+        {
+            OptimizationResult opt = optimizeLayout(scope.name, fi_list, config.platform);
+            const double padding_pct = sa.original.padding_percentage;
+
+            if (opt.bytes_saved > 0
+                && padding_pct >= config.output.padding_percentage_threshold)
+            {
+                // Build emitted optimized layout. Reuse resolved kinds in the
+                // optimized order via original_index lookup.
+                ResolveResult resolved_opt;
+                resolved_opt.fields.reserve(opt.optimized_fields.size());
+                for (const auto& f : opt.optimized_fields)
+                {
+                    // Find matching resolved field by original_index.
+                    ResolvedField rf;
+                    rf.info = f;
+                    rf.kind = ResolutionKind::Primitive;
+                    for (const auto& orig : resolved.fields)
+                    {
+                        if (orig.info.original_index == f.original_index)
+                        {
+                            rf.kind        = orig.kind;
+                            rf.source_line = orig.source_line;
+                            break;
+                        }
+                    }
+                    resolved_opt.fields.push_back(rf);
+                }
+                sa.optimized   = detail::buildEmittedLayout(opt.optimized, resolved_opt);
+                sa.bytes_saved = opt.bytes_saved;
+
+                std::vector<std::string> order_names;
+                order_names.reserve(opt.optimized_fields.size());
+                for (const auto& f : opt.optimized_fields)
+                    order_names.push_back(f.name);
+                sa.suggested_order = std::move(order_names);
+            }
+            else
+            {
+                sa.is_already_optimal = (opt.bytes_saved == 0);
+            }
+        }
+
+        analyses[static_cast<std::size_t>(idx)] = std::move(sa);
+
+        // Cache for in-file cascade. Use both simple and qualified names so
+        // downstream fields can match by whichever spelling they used.
+        cascade.put(scope.name, layout.total_size, layout.total_alignment);
+        if (!scope.qualified_name.empty() && scope.qualified_name != scope.name)
+            cascade.put(scope.qualified_name, layout.total_size, layout.total_alignment);
+    }
+
+    // Emit scopes in source (Stage 2) order — preserves diff-friendly tests.
+    for (auto& sa : analyses)
+    {
+        if (!sa.name.empty())
+            result.structs.push_back(std::move(sa));
+    }
+
+    return result;
+}
+
+} // namespace core::parser
