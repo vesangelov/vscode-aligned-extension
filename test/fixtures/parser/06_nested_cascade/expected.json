@@ -7,8 +7,8 @@
     },
     "platform": "x86_64-linux",
     "input": {
-        "file": "test/fixtures/parser/06_nested_cascade//input.hpp",
-        "analyzed_at": "2026-05-12T19:02:29Z"
+        "file": "/home/razer/Desktop/vscode-aligned-extension/test/fixtures/parser/06_nested_cascade/input.hpp",
+        "analyzed_at": "2026-05-13T01:02:06Z"
     },
     "structs": [
         {
@@ -16,7 +16,7 @@
             "qualified_name": null,
             "kind": "struct",
             "source_location": {
-                "file": "test/fixtures/parser/06_nested_cascade//input.hpp",
+                "file": "/home/razer/Desktop/vscode-aligned-extension/test/fixtures/parser/06_nested_cascade/input.hpp",
                 "line": 1,
                 "column": 0
             },
@@ -62,7 +62,7 @@
             "qualified_name": "Outer::Inner",
             "kind": "struct",
             "source_location": {
-                "file": "test/fixtures/parser/06_nested_cascade//input.hpp",
+                "file": "/home/razer/Desktop/vscode-aligned-extension/test/fixtures/parser/06_nested_cascade/input.hpp",
                 "line": 2,
                 "column": 0
             },
@@ -108,21 +108,9 @@
         {
             "code": "IN_FILE_CASCADE_USED",
             "severity": "info",
-            "message": "Field type 'Inner' resolved by recursively analyzing its in-file definition",
-            "location": {
-                "file": "test/fixtures/parser/06_nested_cascade//input.hpp",
-                "line": 2,
-                "column": 0
-            },
-            "struct_name": "Outer",
-            "field_name": null
-        },
-        {
-            "code": "IN_FILE_CASCADE_USED",
-            "severity": "info",
             "message": "Struct 'Outer' references in-file types resolved by cascade",
             "location": {
-                "file": "test/fixtures/parser/06_nested_cascade//input.hpp",
+                "file": "/home/razer/Desktop/vscode-aligned-extension/test/fixtures/parser/06_nested_cascade/input.hpp",
                 "line": 0,
                 "column": 0
             },

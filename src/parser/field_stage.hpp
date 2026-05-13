@@ -441,16 +441,10 @@ private:
             return;
         }
 
-        // Emit an in-file cascade info (once per scope) so consumers know a
-        // nested type is being referenced.
-        if (!cascade_info_emitted_)
-        {
-            cascade_info_emitted_ = true;
-            pushInfo(core::diag::IN_FILE_CASCADE_USED,
-                "Field type '" + inner_type_name
-                + "' resolved by recursively analyzing its in-file definition",
-                start_line);
-        }
+        // The IN_FILE_CASCADE_USED info diagnostic is emitted by Stage 4
+        // (resolve_stage) when cascade lookup actually fires — ADR-0003
+        // requires "at most once per struct", and Stage 4 is the authoritative
+        // source. Stage 3 simply parses the trailing declarator(s).
 
         parseDeclaratorList(/*base=*/{inner_type_name}, rest, start_line);
     }
@@ -719,7 +713,6 @@ private:
         }
     }
 
-    bool cascade_info_emitted_ = false;
 };
 
 } // namespace detail

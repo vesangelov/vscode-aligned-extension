@@ -176,6 +176,22 @@ if(BUILD_TESTS)
         include(GoogleTest)
         gtest_discover_tests(parser_fixture_tests)
     endif()
+
+    # Benchmark suite — ADR-0010 performance budgets. Always built in release
+    # mode for representative timings; assertions use generous bounds suited
+    # to shared-VM CI runners (see test/bench/test_parser_bench.cpp).
+    if(EXISTS "${CMAKE_SOURCE_DIR}/test/bench/test_parser_bench.cpp")
+        add_executable(parser_bench test/bench/test_parser_bench.cpp)
+        target_link_libraries(parser_bench
+            PRIVATE struct-align-core GTest::gtest_main)
+        # Force optimization for benchmarks even in Debug builds — without -O2
+        # the numbers are misleading.
+        target_compile_options(parser_bench PRIVATE
+            $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-O2>
+            $<$<CXX_COMPILER_ID:MSVC>:/O2>)
+        include(GoogleTest)
+        gtest_discover_tests(parser_bench)
+    endif()
 endif()
 
 # ─── Install & package config ─────────────────────────────────────────────────

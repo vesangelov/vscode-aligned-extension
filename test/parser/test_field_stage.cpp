@@ -348,11 +348,14 @@ TEST(FieldStage, NestedStructWithTrailingField)
     EXPECT_EQ(c.scope_result.scopes[0].name, "Outer");
     EXPECT_EQ(c.scope_result.scopes[1].name, "Inner");
     // For Outer's body, fields should be `inner` (type Inner) and `y`.
+    // The IN_FILE_CASCADE_USED info diagnostic is emitted by Stage 4 when
+    // the cascade lookup actually fires (ADR-0003: at most once per struct);
+    // Stage 3 alone does not emit it.
     ASSERT_EQ(c.fields.fields.size(), 2u);
     EXPECT_EQ(c.fields.fields[0].name, "inner");
     EXPECT_EQ(joinBaseType(c.fields.fields[0].base_type_tokens), "Inner");
     EXPECT_EQ(c.fields.fields[1].name, "y");
-    EXPECT_TRUE(hasDiag(c.diags.warnings, "IN_FILE_CASCADE_USED"));
+    EXPECT_FALSE(hasDiag(c.diags.warnings, "IN_FILE_CASCADE_USED"));
 }
 
 TEST(FieldStage, NestedStructWithoutTrailingField_NoExtraField)
