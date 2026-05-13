@@ -163,13 +163,24 @@ Estimated total: **3–4 focused weeks** for v1.0 (Phases 0–3). Phase 4 (Varia
 
 ### Phase 3 — VSCode extension Variant A (~5 days) — [ADR-0001](docs/adr/0001-wasm-integration.md), [ADR-0008](docs/adr/0008-configuration.md)
 
-1. Set up `extension/` TypeScript scaffold; configure bundler to embed `docs/schema/struct-align.schema.json` per [ADR-0003 §"How the VSCode extension obtains the schema"](docs/adr/0003-json-schema.md)
-2. Configure Emscripten WASM build (`emsdk 3.1.74`) per ADR-0001
-3. Implement embind bindings in `src/wasm/bindings.cpp` — exports per ADR-0001
-4. Verify WASM size budget ≤ 500 KB gzipped in CI per [ADR-0001 §"Size budget"](docs/adr/0001-wasm-integration.md)
-5. Implement DiagnosticProvider, CodeActionProvider (Quick Fix), HoverProvider in extension
-6. Map VSCode settings (`structAlign.*`) to Config per [ADR-0008 §"VSCode extension wiring"](docs/adr/0008-configuration.md)
-7. Local testing in VSCode dev host + integration smoke tests
+**Scaffold complete (initial commit):**
+1. ✅ `extension/` TypeScript scaffold — `package.json`, `tsconfig.json`, `.vscodeignore`, `README.md`
+2. ✅ embind bindings — `src/wasm/bindings.cpp` exposes `analyzeSource(source, platform, stdlib, filename, threshold)` returning the JSON schema
+3. ✅ WASM CMake — `src/wasm/CMakeLists.txt` with Emscripten settings per [ADR-0001](docs/adr/0001-wasm-integration.md) (`MODULARIZE=1`, `EXPORT_ES6=1`, `-Oz`, embind, exceptions)
+4. ✅ Extension entry — `extension/src/extension.ts` activates on `cpp`/`c` files, debounced on-edit analysis
+5. ✅ `Analyzer` — `extension/src/analyzer.ts` lazy-loads WASM module via dynamic import
+6. ✅ `DiagnosticProvider` — `extension/src/diagnostic-provider.ts` surfaces optimization hints + analyzer warnings
+7. ✅ Settings — `structAlign.platform`, `stdlibImpl`, `variant`, `paddingThreshold`, `enableRealTime`
+8. ✅ CI integration — `ts-build` job in `.github/workflows/ci.yml`
+
+**Remaining for v1.0:**
+- Actually build the WASM module with Emscripten 3.1.74 (CI does this)
+- Copy WASM artefacts to `extension/wasm/` (script or CI step)
+- CodeActionProvider for Quick Fix (apply suggested reorder)
+- HoverProvider (visualize layout on hover)
+- Test in VSCode dev host with real C/C++ files
+- Verify WASM size budget ≤ 500 KB gzipped (gated in CI)
+- Schema validation in dev builds (embed `docs/schema/struct-align.schema.json` at bundle time)
 
 ### Phase 4 — Variant B (libclang) — [ADR-0004](docs/adr/0004-libclang-variant-b.md), [ADR-0012](docs/adr/0012-feature-roadmap.md)
 

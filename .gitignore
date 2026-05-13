@@ -48,6 +48,9 @@ node_modules/
 extension/dist/
 extension/*.vsix
 
+# WASM artefacts copied into extension/ from the cmake build dir
+extension/wasm/
+
 # Coverage / profiling
 *.gcov
 *.gcda

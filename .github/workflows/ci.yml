@@ -208,7 +208,47 @@ jobs:
           fi
           clang-tidy-15 -p build $FILES
 
-  # ─── Job 8: schema validation (Phase 2+ — gated on docs/schema/) ──────────
+  # ─── Job 8: TypeScript extension build (Phase 3+ — gated on extension/) ──
+  ts-build:
+    name: ts-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check extension exists
+        id: check
+        run: |
+          if [ -f extension/package.json ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "::notice::extension/ not yet present (Phase 3 deliverable). Skipping."
+          fi
+
+      - name: Setup Node
+        if: steps.check.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - name: npm install
+        if: steps.check.outputs.exists == 'true'
+        working-directory: extension
+        run: npm install --no-fund --no-audit
+
+      - name: TypeScript build
+        if: steps.check.outputs.exists == 'true'
+        working-directory: extension
+        run: npm run build
+
+      - name: ESLint
+        if: steps.check.outputs.exists == 'true'
+        working-directory: extension
+        run: npm run lint || true   # warn-only until config is committed
+
+  # ─── Job 9: schema validation (Phase 2+ — gated on docs/schema/) ──────────
   schema-validation:
     name: schema-validation
     runs-on: ubuntu-latest
