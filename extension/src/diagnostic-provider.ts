@@ -16,9 +16,20 @@ export class DiagnosticProvider
     private readonly collection: vscode.DiagnosticCollection;
     private debounce: Map<string, NodeJS.Timeout> = new Map();
 
+    // Cache of the most recent AnalysisResult per document URI. The
+    // ReorderCodeActionProvider reads this to compute the reorder edit
+    // for the struct under the cursor without re-running the analyzer.
+    private readonly latestResults: Map<string, AnalysisResult> = new Map();
+
     constructor(private readonly analyzer: Analyzer)
     {
         this.collection = vscode.languages.createDiagnosticCollection('struct-align');
+    }
+
+    /** Returns the most recent AnalysisResult for `uri`, or undefined. */
+    getLatestResult(uri: vscode.Uri): AnalysisResult | undefined
+    {
+        return this.latestResults.get(uri.toString());
     }
 
     /**
@@ -38,15 +49,17 @@ export class DiagnosticProvider
 
     async analyze(doc: vscode.TextDocument): Promise<void>
     {
-        const cfg        = vscode.workspace.getConfiguration('structAlign');
-        const platform   = cfg.get<string>('platform',   'x86_64-linux');
-        const stdlibImpl = cfg.get<string>('stdlibImpl', 'libstdcxx');
-        const threshold  = cfg.get<number>('paddingThreshold', 5);
+        const cfg          = vscode.workspace.getConfiguration('structAlign');
+        const platform     = cfg.get<string>('platform',   'x86_64-linux');
+        const stdlibImpl   = cfg.get<string>('stdlibImpl', 'libstdcxx');
+        const threshold    = cfg.get<number>('paddingThreshold', 5);
+        const devValidate  = cfg.get<boolean>('devSchemaValidation', false);
 
         try
         {
             const result = await this.analyzer.analyze(
-                doc.getText(), platform, stdlibImpl, doc.fileName, threshold);
+                doc.getText(), platform, stdlibImpl, doc.fileName, threshold,
+                devValidate);
             this.publish(doc.uri, result);
         }
         catch (e)
@@ -59,6 +72,7 @@ export class DiagnosticProvider
 
     private publish(uri: vscode.Uri, result: AnalysisResult): void
     {
+        this.latestResults.set(uri.toString(), result);
         const items: vscode.Diagnostic[] = [];
 
         // Per-struct hints — surface optimization opportunities inline.
@@ -104,12 +118,14 @@ export class DiagnosticProvider
     clear(uri: vscode.Uri): void
     {
         this.collection.delete(uri);
+        this.latestResults.delete(uri.toString());
     }
 
     dispose(): void
     {
         for (const t of this.debounce.values()) clearTimeout(t);
         this.debounce.clear();
+        this.latestResults.clear();
         this.collection.dispose();
     }
 }

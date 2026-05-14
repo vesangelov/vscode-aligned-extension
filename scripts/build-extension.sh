@@ -29,11 +29,14 @@ emmake cmake --build build-wasm -j
 
 echo "=== [3/4] Copying WASM artefacts to extension/wasm/ ==="
 mkdir -p extension/wasm
-cp -v build-wasm/struct_align.js   extension/wasm/
-cp -v build-wasm/struct_align.wasm extension/wasm/
+# CMake places the artefacts under the source-tree-mirroring path:
+#   build-wasm/src/wasm/struct_align.{js,wasm}
+WASM_OUT_DIR="build-wasm/src/wasm"
+cp -v "${WASM_OUT_DIR}/struct_align.js"   extension/wasm/
+cp -v "${WASM_OUT_DIR}/struct_align.wasm" extension/wasm/
 
 # Show size budget delta (ADR-0001: ≤ 500 KB gzipped sum)
-GZ_BYTES=$(cat build-wasm/struct_align.js build-wasm/struct_align.wasm | gzip -c | wc -c)
+GZ_BYTES=$(cat "${WASM_OUT_DIR}/struct_align.js" "${WASM_OUT_DIR}/struct_align.wasm" | gzip -c | wc -c)
 echo "    Combined gzipped size: ${GZ_BYTES} bytes (budget 512000)"
 if [ "$GZ_BYTES" -gt 512000 ]; then
     echo "    !!! WARN: budget exceeded"

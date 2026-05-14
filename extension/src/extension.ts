@@ -2,6 +2,8 @@ import * as vscode from 'vscode';
 
 import { Analyzer } from './analyzer';
 import { DiagnosticProvider } from './diagnostic-provider';
+import { LayoutHoverProvider } from './hover-provider';
+import { ReorderCodeActionProvider } from './reorder-action-provider';
 
 const SUPPORTED_LANGS = new Set(['c', 'cpp']);
 
@@ -20,6 +22,25 @@ export function activate(context: vscode.ExtensionContext): void
 
     analyzer = new Analyzer(context.extensionPath);
     diagnosticProvider = new DiagnosticProvider(analyzer);
+
+    // Quick Fix: reorder struct fields.
+    const reorderProvider = new ReorderCodeActionProvider(diagnosticProvider);
+    context.subscriptions.push(
+        vscode.languages.registerCodeActionsProvider(
+            [{ language: 'cpp' }, { language: 'c' }],
+            reorderProvider,
+            ReorderCodeActionProvider.metadata
+        )
+    );
+
+    // Hover: byte-map of structs and per-field details.
+    const hoverProvider = new LayoutHoverProvider(diagnosticProvider);
+    context.subscriptions.push(
+        vscode.languages.registerHoverProvider(
+            [{ language: 'cpp' }, { language: 'c' }],
+            hoverProvider
+        )
+    );
 
     // On-edit (Variant A real-time): debounced re-analysis on every change.
     context.subscriptions.push(
