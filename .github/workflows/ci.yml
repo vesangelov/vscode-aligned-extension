@@ -53,7 +53,7 @@ jobs:
             ccache-linux-${{ matrix.compiler }}-
 
       - name: Configure
-        run: cmake -S . -B build -DBUILD_TESTS=ON -DBUILD_CLI=ON
+        run: cmake -S . -B build -DBUILD_TESTS=ON -DBUILD_CLI=ON -DBUILD_LIBCLANG_PARSER=ON
 
       - name: Build
         run: cmake --build build -j

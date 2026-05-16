@@ -192,6 +192,17 @@ if(BUILD_TESTS)
         include(GoogleTest)
         gtest_discover_tests(parser_bench)
     endif()
+
+    # libclang Variant B tests — only when the parser library is built.
+    if(TARGET struct-align-libclang
+       AND EXISTS "${CMAKE_SOURCE_DIR}/test/parser/libclang/test_libclang_parser.cpp")
+        add_executable(libclang_parser_tests
+            test/parser/libclang/test_libclang_parser.cpp)
+        target_link_libraries(libclang_parser_tests
+            PRIVATE struct-align-libclang GTest::gtest_main)
+        include(GoogleTest)
+        gtest_discover_tests(libclang_parser_tests)
+    endif()
 endif()
 
 # ─── Install & package config ─────────────────────────────────────────────────
