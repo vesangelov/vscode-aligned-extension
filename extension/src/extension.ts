@@ -1,33 +1,65 @@
 import * as vscode from 'vscode';
 
 import { Analyzer } from './analyzer';
-import { DiagnosticProvider } from './diagnostic-provider';
+import { DiagnosticProvider, setOutputChannel } from './diagnostic-provider';
 import { LayoutHoverProvider } from './hover-provider';
 import { ReorderCodeActionProvider } from './reorder-action-provider';
 
-const SUPPORTED_LANGS = new Set(['c', 'cpp']);
+// Recognize any file type a C/C++ developer is likely to edit.
+const SUPPORTED_LANGS = new Set([
+    'c', 'cpp', 'cuda-cpp', 'objective-c', 'objective-cpp'
+]);
 
 let analyzer: Analyzer | undefined;
 let diagnosticProvider: DiagnosticProvider | undefined;
+let outputChannel: vscode.OutputChannel | undefined;
+let statusBarItem: vscode.StatusBarItem | undefined;
 
 function isSupported(doc: vscode.TextDocument): boolean
 {
     return SUPPORTED_LANGS.has(doc.languageId);
 }
 
+function log(msg: string): void
+{
+    const stamp = new Date().toISOString().slice(11, 19);
+    outputChannel?.appendLine(`[${stamp}] ${msg}`);
+}
+
+function setStatus(text: string, tooltip?: string): void
+{
+    if (!statusBarItem) return;
+    statusBarItem.text = text;
+    if (tooltip) statusBarItem.tooltip = tooltip;
+    statusBarItem.show();
+}
+
 export function activate(context: vscode.ExtensionContext): void
 {
-    // eslint-disable-next-line no-console
-    console.log('struct-align: activating');
+    outputChannel = vscode.window.createOutputChannel('struct-align');
+    context.subscriptions.push(outputChannel);
+    setOutputChannel(outputChannel);
 
-    analyzer = new Analyzer(context.extensionPath);
+    log('activating struct-align extension');
+    log(`extension path: ${context.extensionPath}`);
+
+    statusBarItem = vscode.window.createStatusBarItem(
+        vscode.StatusBarAlignment.Right, 100);
+    statusBarItem.name = 'struct-align';
+    statusBarItem.command = 'structAlign.showOutput';
+    context.subscriptions.push(statusBarItem);
+    setStatus('$(zap) struct-align', 'struct-align is active. Click for Output.');
+
+    analyzer = new Analyzer(context.extensionPath, outputChannel);
     diagnosticProvider = new DiagnosticProvider(analyzer);
 
     // Quick Fix: reorder struct fields.
     const reorderProvider = new ReorderCodeActionProvider(diagnosticProvider);
     context.subscriptions.push(
         vscode.languages.registerCodeActionsProvider(
-            [{ language: 'cpp' }, { language: 'c' }],
+            [{ language: 'cpp' }, { language: 'c' },
+             { language: 'cuda-cpp' }, { language: 'objective-c' },
+             { language: 'objective-cpp' }],
             reorderProvider,
             ReorderCodeActionProvider.metadata
         )
@@ -37,7 +69,9 @@ export function activate(context: vscode.ExtensionContext): void
     const hoverProvider = new LayoutHoverProvider(diagnosticProvider);
     context.subscriptions.push(
         vscode.languages.registerHoverProvider(
-            [{ language: 'cpp' }, { language: 'c' }],
+            [{ language: 'cpp' }, { language: 'c' },
+             { language: 'cuda-cpp' }, { language: 'objective-c' },
+             { language: 'objective-cpp' }],
             hoverProvider
         )
     );
@@ -55,7 +89,11 @@ export function activate(context: vscode.ExtensionContext): void
     // On open: immediate first pass.
     context.subscriptions.push(
         vscode.workspace.onDidOpenTextDocument((doc) => {
-            if (isSupported(doc)) diagnosticProvider?.scheduleAnalysis(doc);
+            if (isSupported(doc))
+            {
+                log(`onDidOpenTextDocument: ${doc.fileName} (${doc.languageId})`);
+                diagnosticProvider?.scheduleAnalysis(doc);
+            }
         })
     );
 
@@ -76,24 +114,54 @@ export function activate(context: vscode.ExtensionContext): void
                     'struct-align: no active editor');
                 return;
             }
+            log(`manual analyze requested: ${editor.document.fileName} ` +
+                `(languageId=${editor.document.languageId})`);
             if (!isSupported(editor.document))
             {
                 void vscode.window.showInformationMessage(
-                    'struct-align: not a C/C++ file');
+                    `struct-align: not a C/C++ file (languageId=${editor.document.languageId}). ` +
+                    `Set languageId via the language indicator in the status bar.`);
                 return;
             }
             void diagnosticProvider?.analyze(editor.document);
         })
     );
 
-    // Analyze already-open documents at activation.
+    // Reveal the Output panel.
+    context.subscriptions.push(
+        vscode.commands.registerCommand('structAlign.showOutput', () => {
+            outputChannel?.show(true);
+        })
+    );
+
+    // Re-apply decorations when an editor becomes visible (tab switch, split).
+    context.subscriptions.push(
+        vscode.window.onDidChangeVisibleTextEditors((editors) => {
+            for (const ed of editors)
+            {
+                if (isSupported(ed.document))
+                    diagnosticProvider?.refreshDecorations(ed);
+            }
+        })
+    );
+
+    // Analyze every already-open editor at activation. `onStartupFinished`
+    // means VSCode has fully loaded the workspace, so visibleTextEditors and
+    // textDocuments are populated.
+    log(`scanning ${vscode.workspace.textDocuments.length} open documents at startup`);
     vscode.workspace.textDocuments.forEach((doc) => {
-        if (isSupported(doc)) diagnosticProvider?.scheduleAnalysis(doc);
+        if (isSupported(doc))
+        {
+            log(`  → scheduling: ${doc.fileName} (${doc.languageId})`);
+            diagnosticProvider?.scheduleAnalysis(doc);
+        }
     });
 
     context.subscriptions.push({
         dispose: () => diagnosticProvider?.dispose()
     });
+
+    log('activation complete');
 }
 
 export function deactivate(): void
@@ -101,4 +169,8 @@ export function deactivate(): void
     diagnosticProvider?.dispose();
     diagnosticProvider = undefined;
     analyzer = undefined;
+    outputChannel?.dispose();
+    outputChannel = undefined;
+    statusBarItem?.dispose();
+    statusBarItem = undefined;
 }

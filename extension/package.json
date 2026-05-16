@@ -21,8 +21,10 @@
         "optimization"
     ],
     "activationEvents": [
+        "onStartupFinished",
         "onLanguage:cpp",
-        "onLanguage:c"
+        "onLanguage:c",
+        "onLanguage:cuda-cpp"
     ],
     "main": "./dist/extension.js",
     "contributes": {

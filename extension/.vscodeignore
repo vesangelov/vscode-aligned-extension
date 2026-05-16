@@ -7,4 +7,14 @@ tsconfig.json
 **/*.map
 **/*.ts
 !dist/**
-node_modules/**
+
+# Keep runtime deps (ajv, ajv-formats) in the .vsix; exclude only their
+# dev/test/docs to keep the package small.
+node_modules/**/test/**
+node_modules/**/tests/**
+node_modules/**/docs/**
+node_modules/**/*.md
+node_modules/**/*.ts
+node_modules/**/*.map
+node_modules/.bin/**
+node_modules/.cache/**

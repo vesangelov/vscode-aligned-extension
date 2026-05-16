@@ -1,4 +1,5 @@
 import * as path from 'path';
+import type * as vscode from 'vscode';
 
 import { validate as validateSchema } from './schema-validator';
 import type { AnalysisResult } from './types';
@@ -29,7 +30,16 @@ export class Analyzer
     private module: WasmModule | null = null;
     private loadPromise: Promise<WasmModule> | null = null;
 
-    constructor(private readonly extensionPath: string) {}
+    constructor(
+        private readonly extensionPath: string,
+        private readonly channel?: vscode.OutputChannel
+    ) {}
+
+    private log(msg: string): void
+    {
+        const stamp = new Date().toISOString().slice(11, 19);
+        this.channel?.appendLine(`[${stamp}] [analyzer] ${msg}`);
+    }
 
     /**
      * Run Variant A analysis on the given source. Returns the parsed
@@ -79,6 +89,7 @@ export class Analyzer
     private async loadModule(): Promise<WasmModule>
     {
         const wasmGluePath = path.join(this.extensionPath, 'wasm', 'struct_align.js');
+        this.log(`loading WASM glue from ${wasmGluePath}`);
 
         // Emscripten with MODULARIZE=1 + EXPORT_ES6=1 produces an ES module
         // whose default export is the factory. The TypeScript compiler with
@@ -110,6 +121,7 @@ export class Analyzer
         }
 
         const instance = await factory();
+        this.log('WASM module loaded successfully');
         this.module = instance;
         return instance;
     }
