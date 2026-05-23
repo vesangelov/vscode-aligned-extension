@@ -1,5 +1,8 @@
 #pragma once
 
+#include "core/analysis_result.hpp"
+#include "core/diagnostic.hpp"
+
 #include <cctype>
 #include <cstddef>
 #include <optional>
@@ -8,9 +11,6 @@
 #include <tuple>
 #include <utility>
 #include <vector>
-
-#include "core/analysis_result.hpp"
-#include "core/diagnostic.hpp"
 
 // Stage 1 of the lightweight parser — lexical preprocessing.
 // Spec: ADR-0010 §"Stage 1: Lexical preprocessing — rules".
@@ -31,9 +31,9 @@ namespace core::parser
 // responsibility.
 struct Annotation
 {
-    std::size_t line;       // 1-based source line of the comment
-    std::size_t size;       // user-provided size
-    std::size_t alignment;  // user-provided alignment
+    std::size_t line;      // 1-based source line of the comment
+    std::size_t size;      // user-provided size
+    std::size_t alignment; // user-provided alignment
 };
 
 struct LexResult
@@ -57,11 +57,11 @@ inline core::Diagnostic makeDiag(std::string_view code,
                                  std::size_t line)
 {
     core::Diagnostic d;
-    d.code            = std::string(code);
-    d.severity        = severity;
-    d.message         = std::move(message);
-    d.location.file   = filename;
-    d.location.line   = line;
+    d.code = std::string(code);
+    d.severity = severity;
+    d.message = std::move(message);
+    d.location.file = filename;
+    d.location.line = line;
     d.location.column = 0;
     return d;
 }
@@ -87,8 +87,8 @@ inline std::size_t skipSpacesTabs(std::string_view s, std::size_t pos)
 // comment, no annotation intended" by checking for the leading
 // `@struct-align:` marker explicitly — only the former should emit a
 // diagnostic.
-inline std::optional<std::pair<std::size_t, std::size_t>>
-tryParseAnnotationBody(std::string_view body)
+inline std::optional<std::pair<std::size_t, std::size_t>> tryParseAnnotationBody(
+    std::string_view body)
 {
     auto pos = skipSpacesTabs(body, 0);
     constexpr std::string_view marker = "@struct-align:";
@@ -156,8 +156,8 @@ tryParseAnnotationBody(std::string_view body)
 // per ADR-0010 §"Stage 1" point 3:
 //   strings:  (none)  u8  u  U  L  R  u8R  uR  UR  LR
 //   chars:    (none)  u8  u  U  L
-inline std::optional<std::tuple<std::size_t, char, bool>>
-detectLiteralStart(std::string_view source, std::size_t pos)
+inline std::optional<std::tuple<std::size_t, char, bool>> detectLiteralStart(
+    std::string_view source, std::size_t pos)
 {
     auto match = [&](const char* prefix, std::size_t plen, char quote, bool is_raw)
         -> std::optional<std::tuple<std::size_t, char, bool>>
@@ -173,27 +173,40 @@ detectLiteralStart(std::string_view source, std::size_t pos)
     };
 
     // Raw strings (longest prefixes first)
-    if (auto m = match("u8R", 3, '"', true))  return m;
-    if (auto m = match("uR",  2, '"', true))  return m;
-    if (auto m = match("UR",  2, '"', true))  return m;
-    if (auto m = match("LR",  2, '"', true))  return m;
-    if (auto m = match("R",   1, '"', true))  return m;
+    if (auto m = match("u8R", 3, '"', true))
+        return m;
+    if (auto m = match("uR", 2, '"', true))
+        return m;
+    if (auto m = match("UR", 2, '"', true))
+        return m;
+    if (auto m = match("LR", 2, '"', true))
+        return m;
+    if (auto m = match("R", 1, '"', true))
+        return m;
 
     // Strings
-    if (auto m = match("u8", 2, '"', false))  return m;
-    if (auto m = match("u",  1, '"', false))  return m;
-    if (auto m = match("U",  1, '"', false))  return m;
-    if (auto m = match("L",  1, '"', false))  return m;
+    if (auto m = match("u8", 2, '"', false))
+        return m;
+    if (auto m = match("u", 1, '"', false))
+        return m;
+    if (auto m = match("U", 1, '"', false))
+        return m;
+    if (auto m = match("L", 1, '"', false))
+        return m;
     if (pos < source.size() && source[pos] == '"')
-        return std::make_tuple(std::size_t{0}, '"', false);
+        return std::make_tuple(std::size_t{ 0 }, '"', false);
 
     // Chars
-    if (auto m = match("u8", 2, '\'', false)) return m;
-    if (auto m = match("u",  1, '\'', false)) return m;
-    if (auto m = match("U",  1, '\'', false)) return m;
-    if (auto m = match("L",  1, '\'', false)) return m;
+    if (auto m = match("u8", 2, '\'', false))
+        return m;
+    if (auto m = match("u", 1, '\'', false))
+        return m;
+    if (auto m = match("U", 1, '\'', false))
+        return m;
+    if (auto m = match("L", 1, '\'', false))
+        return m;
     if (pos < source.size() && source[pos] == '\'')
-        return std::make_tuple(std::size_t{0}, '\'', false);
+        return std::make_tuple(std::size_t{ 0 }, '\'', false);
 
     return std::nullopt;
 }
@@ -209,21 +222,25 @@ inline LexResult lexicalPreprocess(std::string_view source,
     LexResult result;
     result.clean_source.assign(source);
 
-    std::size_t i    = 0;
+    std::size_t i = 0;
     std::size_t line = 1;
 
-    auto wipeRange = [&](std::size_t from, std::size_t to) {
+    auto wipeRange = [&](std::size_t from, std::size_t to)
+    {
         for (std::size_t k = from; k < to && k < result.clean_source.size(); ++k)
             if (result.clean_source[k] != '\n')
                 result.clean_source[k] = ' ';
     };
 
-    auto countNewlines = [&](std::size_t from, std::size_t to) {
+    auto countNewlines = [&](std::size_t from, std::size_t to)
+    {
         for (std::size_t k = from; k < to && k < source.size(); ++k)
-            if (source[k] == '\n') ++line;
+            if (source[k] == '\n')
+                ++line;
     };
 
-    auto pushError = [&](std::string_view code, std::string msg, std::size_t at_line) {
+    auto pushError = [&](std::string_view code, std::string msg, std::size_t at_line)
+    {
         diagnostics.errors.push_back(
             makeDiag(code, core::Severity::Error, std::move(msg), filename, at_line));
     };
@@ -275,19 +292,18 @@ inline LexResult lexicalPreprocess(std::string_view source,
             // Annotation extraction.
             const std::size_t scan = skipSpacesTabs(body, 0);
             constexpr std::string_view marker = "@struct-align:";
-            const bool starts_with_marker =
-                body.substr(scan, marker.size()) == marker;
+            const bool starts_with_marker = body.substr(scan, marker.size()) == marker;
 
             if (starts_with_marker)
             {
                 if (auto vals = tryParseAnnotationBody(body))
-                    result.annotations.push_back({line, vals->first, vals->second});
+                    result.annotations.push_back({ line, vals->first, vals->second });
                 else
-                    diagnostics.warnings.push_back(makeDiag(
-                        diag::ANNOTATION_PARSE_ERROR,
-                        core::Severity::Warning,
-                        "Malformed @struct-align annotation",
-                        filename, line));
+                    diagnostics.warnings.push_back(makeDiag(diag::ANNOTATION_PARSE_ERROR,
+                                                            core::Severity::Warning,
+                                                            "Malformed @struct-align annotation",
+                                                            filename,
+                                                            line));
             }
 
             wipeRange(start, end);
@@ -296,8 +312,8 @@ inline LexResult lexicalPreprocess(std::string_view source,
         }
 
         // ─── String / char literal ─────────────────────────────────────────
-        const bool at_boundary = (i == 0)
-            || !isIdentChar(static_cast<unsigned char>(source[i - 1]));
+        const bool at_boundary =
+            (i == 0) || !isIdentChar(static_cast<unsigned char>(source[i - 1]));
 
         if (at_boundary)
         {
@@ -322,8 +338,8 @@ inline LexResult lexicalPreprocess(std::string_view source,
                     if (delim_end == source.size())
                     {
                         pushError(diag::PARSE_ERROR,
-                            "Unterminated raw string literal (no opening paren)",
-                            start_line);
+                                  "Unterminated raw string literal (no opening paren)",
+                                  start_line);
                         wipeRange(i, source.size());
                         countNewlines(i, source.size());
                         return result;
@@ -337,10 +353,10 @@ inline LexResult lexicalPreprocess(std::string_view source,
                     bool found = false;
                     while (body_end < source.size())
                     {
-                        if (source[body_end] == ')'
-                            && body_end + 1 + delim.size() < source.size()
-                            && source.substr(body_end + 1, delim.size()) == delim
-                            && source[body_end + 1 + delim.size()] == '"')
+                        if (source[body_end] == ')' &&
+                            body_end + 1 + delim.size() < source.size() &&
+                            source.substr(body_end + 1, delim.size()) == delim &&
+                            source[body_end + 1 + delim.size()] == '"')
                         {
                             found = true;
                             break;
@@ -350,8 +366,9 @@ inline LexResult lexicalPreprocess(std::string_view source,
                     if (!found)
                     {
                         pushError(diag::PARSE_ERROR,
-                            "Unterminated raw string literal "
-                            "(closing delimiter not found)", start_line);
+                                  "Unterminated raw string literal "
+                                  "(closing delimiter not found)",
+                                  start_line);
                         wipeRange(i, source.size());
                         countNewlines(i, source.size());
                         return result;
@@ -384,9 +401,9 @@ inline LexResult lexicalPreprocess(std::string_view source,
                     if (source[j] == '\n')
                     {
                         pushError(diag::PARSE_ERROR,
-                            quote == '"' ? "Unterminated string literal at newline"
-                                         : "Unterminated character literal at newline",
-                            start_line);
+                                  quote == '"' ? "Unterminated string literal at newline"
+                                               : "Unterminated character literal at newline",
+                                  start_line);
                         wipeRange(i, source.size());
                         countNewlines(i, source.size());
                         return result;
@@ -396,9 +413,9 @@ inline LexResult lexicalPreprocess(std::string_view source,
                 if (!closed)
                 {
                     pushError(diag::PARSE_ERROR,
-                        quote == '"' ? "Unterminated string literal"
-                                     : "Unterminated character literal",
-                        start_line);
+                              quote == '"' ? "Unterminated string literal"
+                                           : "Unterminated character literal",
+                              start_line);
                     wipeRange(i, source.size());
                     countNewlines(i, source.size());
                     return result;
@@ -411,7 +428,8 @@ inline LexResult lexicalPreprocess(std::string_view source,
         }
 
         // ─── Default: advance one byte, track newlines ─────────────────────
-        if (c == '\n') ++line;
+        if (c == '\n')
+            ++line;
         ++i;
     }
 

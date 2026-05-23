@@ -1,10 +1,8 @@
-#include <cstdint>
-#include <string>
+#include <stdint.h>
 
 struct Order {
-    double d;
-    int i;
-    char c;
-    char e;
-    char f;
+    char     order_type;
+    double   price;
+    uint32_t quantity;
+    uint64_t order_id;
 };

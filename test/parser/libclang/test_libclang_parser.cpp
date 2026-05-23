@@ -1,12 +1,12 @@
+#include "core/config.hpp"
+
+#include "parser/libclang/libclang_parser.hpp"
+
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <random>
 #include <string>
-
-#include <gtest/gtest.h>
-
-#include "core/config.hpp"
-#include "parser/libclang/libclang_parser.hpp"
 
 namespace fs = std::filesystem;
 
@@ -21,9 +21,8 @@ protected:
     void SetUp() override
     {
         std::random_device rd;
-        const std::string suffix =
-            std::to_string(rd()) + "-"
-            + ::testing::UnitTest::GetInstance()->current_test_info()->name();
+        const std::string suffix = std::to_string(rd()) + "-" +
+                                   ::testing::UnitTest::GetInstance()->current_test_info()->name();
         temp_dir = fs::temp_directory_path() / ("struct-align-libclang-" + suffix);
         fs::create_directories(temp_dir);
     }
@@ -45,9 +44,9 @@ protected:
     core::Config defaultConfig() const
     {
         core::Config c;
-        c.platform    = TargetPlatform::X86_64_LINUX;
+        c.platform = TargetPlatform::X86_64_LINUX;
         c.stdlib_impl = core::StdlibImpl::Libstdcxx;
-        c.variant     = core::Variant::Libclang;
+        c.variant = core::Variant::Libclang;
         c.output.padding_percentage_threshold = 5.0;
         return c;
     }
@@ -121,7 +120,8 @@ TEST_F(LibClangParserTest, Bitfield_SuppressesOptimisation)
 
     bool saw_bitfield_diag = false;
     for (const auto& d : r.warnings)
-        if (d.code == "BITFIELD_DETECTED") saw_bitfield_diag = true;
+        if (d.code == "BITFIELD_DETECTED")
+            saw_bitfield_diag = true;
     EXPECT_TRUE(saw_bitfield_diag);
 }
 
@@ -144,7 +144,8 @@ TEST_F(LibClangParserTest, VirtualMethod_SuppressesOptimisation)
 
     bool saw_virtual_diag = false;
     for (const auto& d : r.warnings)
-        if (d.code == "VIRTUAL_METHOD_DETECTED") saw_virtual_diag = true;
+        if (d.code == "VIRTUAL_METHOD_DETECTED")
+            saw_virtual_diag = true;
     EXPECT_TRUE(saw_virtual_diag);
 }
 
@@ -162,7 +163,8 @@ TEST_F(LibClangParserTest, Inheritance_EmitsWarning)
     ASSERT_GE(r.structs.size(), 2u);
     bool saw_inheritance_diag = false;
     for (const auto& d : r.warnings)
-        if (d.code == "INHERITANCE_IGNORED") saw_inheritance_diag = true;
+        if (d.code == "INHERITANCE_IGNORED")
+            saw_inheritance_diag = true;
     EXPECT_TRUE(saw_inheritance_diag);
 }
 
@@ -170,14 +172,13 @@ TEST_F(LibClangParserTest, Inheritance_EmitsWarning)
 
 TEST_F(LibClangParserTest, MalformedSource_EmitsParseError)
 {
-    auto path = writeHeader("bad.hpp", "struct { int x; }");  // missing name + semi
+    auto path = writeHeader("bad.hpp", "struct { int x; }"); // missing name + semi
 
     const auto r = core::parser::libclang::parseFile(path, defaultConfig());
     // libclang is permissive — KeepGoing makes it report errors but still
     // return a (possibly partial) TU. Either errors are non-empty, or no
     // structs were extracted.
-    EXPECT_TRUE(!r.errors.empty() || r.structs.empty()
-                || !r.warnings.empty());
+    EXPECT_TRUE(!r.errors.empty() || r.structs.empty() || !r.warnings.empty());
 }
 
 // ─── Custom types resolve correctly (no UNKNOWN_TYPE) ───────────────────────
@@ -197,7 +198,8 @@ TEST_F(LibClangParserTest, CustomType_ResolvesViaLibclang)
 
     bool saw_unknown_type = false;
     for (const auto& d : r.warnings)
-        if (d.code == "UNKNOWN_TYPE") saw_unknown_type = true;
+        if (d.code == "UNKNOWN_TYPE")
+            saw_unknown_type = true;
     EXPECT_FALSE(saw_unknown_type) << "libclang should resolve in-file types";
 
     ASSERT_GE(r.structs.size(), 2u);

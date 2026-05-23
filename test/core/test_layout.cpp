@@ -1,7 +1,8 @@
-#include <gtest/gtest.h>
-
 #include "core/layout_engine.hpp"
 #include "core/optimizer.hpp"
+
+#include <gtest/gtest.h>
+
 #include "test_helpers.hpp"
 
 // Platform-parameterized tests for the layout engine and optimizer (ADR-0013).
@@ -17,10 +18,10 @@
 static std::vector<FieldInfo> makeBadOrderFields(TargetPlatform p)
 {
     return {
-        makeField("a", PrimitiveType::CHAR,   p, 0),
+        makeField("a", PrimitiveType::CHAR, p, 0),
         makeField("b", PrimitiveType::DOUBLE, p, 1),
-        makeField("c", PrimitiveType::INT,    p, 2),
-        makeField("d", PrimitiveType::CHAR,   p, 3),
+        makeField("c", PrimitiveType::INT, p, 2),
+        makeField("d", PrimitiveType::CHAR, p, 3),
     };
 }
 
@@ -31,9 +32,9 @@ static std::vector<FieldInfo> makeGoodOrderFields(TargetPlatform p)
 {
     return {
         makeField("b", PrimitiveType::DOUBLE, p, 0),
-        makeField("c", PrimitiveType::INT,    p, 1),
-        makeField("a", PrimitiveType::CHAR,   p, 2),
-        makeField("d", PrimitiveType::CHAR,   p, 3),
+        makeField("c", PrimitiveType::INT, p, 1),
+        makeField("a", PrimitiveType::CHAR, p, 2),
+        makeField("d", PrimitiveType::CHAR, p, 3),
     };
 }
 
@@ -42,24 +43,30 @@ static std::vector<FieldInfo> makeGoodOrderFields(TargetPlatform p)
 class LayoutByPlatform : public ::testing::TestWithParam<TargetPlatform>
 {
 protected:
-    TargetPlatform platform() const { return GetParam(); }
+    TargetPlatform platform() const
+    {
+        return GetParam();
+    }
 };
 
-INSTANTIATE_TEST_SUITE_P(
-    AllPlatforms,
-    LayoutByPlatform,
-    ::testing::Values(TargetPlatform::X86_64_LINUX,
-                      TargetPlatform::X86_64_WINDOWS,
-                      TargetPlatform::X86_32),
-    [](const auto& info) -> std::string {
-        switch (info.param)
-        {
-            case TargetPlatform::X86_64_LINUX:   return "linux";
-            case TargetPlatform::X86_64_WINDOWS: return "windows";
-            case TargetPlatform::X86_32:         return "x86_32";
-        }
-        return "unknown";
-    });
+INSTANTIATE_TEST_SUITE_P(AllPlatforms,
+                         LayoutByPlatform,
+                         ::testing::Values(TargetPlatform::X86_64_LINUX,
+                                           TargetPlatform::X86_64_WINDOWS,
+                                           TargetPlatform::X86_32),
+                         [](const auto& info) -> std::string
+                         {
+                             switch (info.param)
+                             {
+                             case TargetPlatform::X86_64_LINUX:
+                                 return "linux";
+                             case TargetPlatform::X86_64_WINDOWS:
+                                 return "windows";
+                             case TargetPlatform::X86_32:
+                                 return "x86_32";
+                             }
+                             return "unknown";
+                         });
 
 // ─── Category A — platform-invariant (computeLayout) ──────────────────────────
 
@@ -150,7 +157,7 @@ TEST_P(LayoutByPlatform, GoodOrder_NoPaddingBefore)
 
 TEST_P(LayoutByPlatform, SingleField_NoPadding)
 {
-    std::vector<FieldInfo> fields = {makeField("x", PrimitiveType::INT, platform(), 0)};
+    std::vector<FieldInfo> fields = { makeField("x", PrimitiveType::INT, platform(), 0) };
     auto layout = computeLayout("Single", fields);
     EXPECT_EQ(layout.total_size, 4u);
     EXPECT_EQ(layout.total_alignment, 4u);
@@ -245,71 +252,71 @@ TEST_P(LayoutByPlatform, OptimizeResult_DiagnosticsDefaultEmpty)
 
 TEST_P(LayoutByPlatform, WithLong_TotalSize)
 {
-    std::vector<FieldInfo> fields = {makeField("x", PrimitiveType::LONG, platform(), 0)};
+    std::vector<FieldInfo> fields = { makeField("x", PrimitiveType::LONG, platform(), 0) };
     auto layout = computeLayout("WithLong", fields);
     auto expected = expectedFor(platform(),
-                                /* linux   */ {8, 8, 0},
-                                /* windows */ {4, 4, 0},
-                                /* x86_32  */ {4, 4, 0});
+                                /* linux   */ { 8, 8, 0 },
+                                /* windows */ { 4, 4, 0 },
+                                /* x86_32  */ { 4, 4, 0 });
     EXPECT_EQ(layout.total_size, expected.total_size);
     EXPECT_EQ(layout.total_alignment, expected.total_alignment);
 }
 
 TEST_P(LayoutByPlatform, WithUnsignedLong_TotalSize)
 {
-    std::vector<FieldInfo> fields = {makeField("x", PrimitiveType::ULONG, platform(), 0)};
+    std::vector<FieldInfo> fields = { makeField("x", PrimitiveType::ULONG, platform(), 0) };
     auto layout = computeLayout("WithULong", fields);
     auto expected = expectedFor(platform(),
-                                /* linux   */ {8, 8, 0},
-                                /* windows */ {4, 4, 0},
-                                /* x86_32  */ {4, 4, 0});
+                                /* linux   */ { 8, 8, 0 },
+                                /* windows */ { 4, 4, 0 },
+                                /* x86_32  */ { 4, 4, 0 });
     EXPECT_EQ(layout.total_size, expected.total_size);
     EXPECT_EQ(layout.total_alignment, expected.total_alignment);
 }
 
 TEST_P(LayoutByPlatform, WithLongDouble_TotalSize)
 {
-    std::vector<FieldInfo> fields = {makeField("x", PrimitiveType::LONG_DOUBLE, platform(), 0)};
+    std::vector<FieldInfo> fields = { makeField("x", PrimitiveType::LONG_DOUBLE, platform(), 0) };
     auto layout = computeLayout("WithLongDouble", fields);
     auto expected = expectedFor(platform(),
-                                /* linux   */ {16, 16, 0},
-                                /* windows */ { 8,  8, 0},
-                                /* x86_32  */ {16, 16, 0});
+                                /* linux   */ { 16, 16, 0 },
+                                /* windows */ { 8, 8, 0 },
+                                /* x86_32  */ { 16, 16, 0 });
     EXPECT_EQ(layout.total_size, expected.total_size);
     EXPECT_EQ(layout.total_alignment, expected.total_alignment);
 }
 
 TEST_P(LayoutByPlatform, WithPointer_TotalSize)
 {
-    std::vector<FieldInfo> fields = {makeField("p", PrimitiveType::POINTER, platform(), 0)};
+    std::vector<FieldInfo> fields = { makeField("p", PrimitiveType::POINTER, platform(), 0) };
     auto layout = computeLayout("WithPointer", fields);
     auto expected = expectedFor(platform(),
-                                /* linux   */ {8, 8, 0},
-                                /* windows */ {8, 8, 0},
-                                /* x86_32  */ {4, 4, 0});
+                                /* linux   */ { 8, 8, 0 },
+                                /* windows */ { 8, 8, 0 },
+                                /* x86_32  */ { 4, 4, 0 });
     EXPECT_EQ(layout.total_size, expected.total_size);
     EXPECT_EQ(layout.total_alignment, expected.total_alignment);
 }
 
 TEST_P(LayoutByPlatform, WithSizeT_TotalSize)
 {
-    std::vector<FieldInfo> fields = {makeField("s", PrimitiveType::SIZE_T, platform(), 0)};
+    std::vector<FieldInfo> fields = { makeField("s", PrimitiveType::SIZE_T, platform(), 0) };
     auto layout = computeLayout("WithSizeT", fields);
     auto expected = expectedFor(platform(),
-                                /* linux   */ {8, 8, 0},
-                                /* windows */ {8, 8, 0},
-                                /* x86_32  */ {4, 4, 0});
+                                /* linux   */ { 8, 8, 0 },
+                                /* windows */ { 8, 8, 0 },
+                                /* x86_32  */ { 4, 4, 0 });
     EXPECT_EQ(layout.total_size, expected.total_size);
 }
 
 TEST_P(LayoutByPlatform, WithPtrDiffT_TotalSize)
 {
-    std::vector<FieldInfo> fields = {makeField("d", PrimitiveType::PTRDIFF_T, platform(), 0)};
+    std::vector<FieldInfo> fields = { makeField("d", PrimitiveType::PTRDIFF_T, platform(), 0) };
     auto layout = computeLayout("WithPtrDiffT", fields);
     auto expected = expectedFor(platform(),
-                                /* linux   */ {8, 8, 0},
-                                /* windows */ {8, 8, 0},
-                                /* x86_32  */ {4, 4, 0});
+                                /* linux   */ { 8, 8, 0 },
+                                /* windows */ { 8, 8, 0 },
+                                /* x86_32  */ { 4, 4, 0 });
     EXPECT_EQ(layout.total_size, expected.total_size);
 }
 
@@ -321,9 +328,9 @@ TEST_P(LayoutByPlatform, MixedCharLong_TotalSize)
     };
     auto layout = computeLayout("Mixed", fields);
     auto expected = expectedFor(platform(),
-                                /* linux   */ {16, 8, 7},
-                                /* windows */ { 8, 4, 3},
-                                /* x86_32  */ { 8, 4, 3});
+                                /* linux   */ { 16, 8, 7 },
+                                /* windows */ { 8, 4, 3 },
+                                /* x86_32  */ { 8, 4, 3 });
     EXPECT_EQ(layout.total_size, expected.total_size);
     EXPECT_EQ(layout.total_alignment, expected.total_alignment);
     EXPECT_EQ(layout.total_padding, expected.total_padding);
@@ -347,14 +354,14 @@ TEST_P(LayoutByPlatform, MixedCharLong_FieldOffsets)
 TEST_P(LayoutByPlatform, MixedPointerInt_TotalSize)
 {
     std::vector<FieldInfo> fields = {
-        makeField("i", PrimitiveType::INT,     platform(), 0),
+        makeField("i", PrimitiveType::INT, platform(), 0),
         makeField("p", PrimitiveType::POINTER, platform(), 1),
     };
     auto layout = computeLayout("MixedPI", fields);
     auto expected = expectedFor(platform(),
-                                /* linux   */ {16, 8, 4},
-                                /* windows */ {16, 8, 4},
-                                /* x86_32  */ { 8, 4, 0});
+                                /* linux   */ { 16, 8, 4 },
+                                /* windows */ { 16, 8, 4 },
+                                /* x86_32  */ { 8, 4, 0 });
     EXPECT_EQ(layout.total_size, expected.total_size);
 }
 
@@ -365,7 +372,7 @@ TEST_P(LayoutByPlatform, OptimizeDivergent_LongFirst)
     std::vector<FieldInfo> fields = {
         makeField("c", PrimitiveType::CHAR, platform(), 0),
         makeField("l", PrimitiveType::LONG, platform(), 1),
-        makeField("i", PrimitiveType::INT,  platform(), 2),
+        makeField("i", PrimitiveType::INT, platform(), 2),
     };
     auto result = optimizeLayout("Divergent", fields, platform());
 
@@ -390,9 +397,9 @@ TEST_P(LayoutByPlatform, OptimizeDivergent_LongFirst)
 TEST_P(LayoutByPlatform, OptimizeDivergent_PointerOrdering)
 {
     std::vector<FieldInfo> fields = {
-        makeField("a", PrimitiveType::CHAR,    platform(), 0),
+        makeField("a", PrimitiveType::CHAR, platform(), 0),
         makeField("p", PrimitiveType::POINTER, platform(), 1),
-        makeField("b", PrimitiveType::INT,     platform(), 2),
+        makeField("b", PrimitiveType::INT, platform(), 2),
     };
     auto result = optimizeLayout("PtrOrder", fields, platform());
 

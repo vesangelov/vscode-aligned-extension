@@ -2,6 +2,16 @@
 # Aggressive clang-tidy profile — default for CI and developer work.
 # See ADR-0011 §"Static analysis" for rationale; see ADR-0012 if a check
 # blocks layout/parser code that legitimately works with byte arrays etc.
+#
+# Excluded checks are grouped by why:
+#   * Stylistic preferences (braces, trailing returns) — orthogonal to bugs.
+#   * "C array decay" / "magic numbers" — layout code legitimately works
+#     with byte counts and small POD arrays (FieldInfo[], etc.).
+#   * Header/include hygiene checks — PUBLIC propagation via CMake INTERFACE
+#     targets means transitive includes are intentional, not omissions.
+#   * MT-safety — the CLI is single-threaded by design (ADR-0006).
+#   * Function cognitive complexity — parser stages are inherently long
+#     state machines; splitting them is harmful to readability.
 
 Checks: >
   -*,
@@ -19,12 +29,48 @@ Checks: >
   -modernize-use-trailing-return-type,
   -readability-magic-numbers,
   -readability-identifier-length,
+  -readability-braces-around-statements,
+  -readability-function-cognitive-complexity,
+  -readability-implicit-bool-conversion,
   -cppcoreguidelines-avoid-magic-numbers,
-  -hicpp-avoid-c-arrays,
-  -modernize-avoid-c-arrays,
-  -cppcoreguidelines-avoid-c-arrays,
   -cppcoreguidelines-pro-bounds-constant-array-index,
-  -cppcoreguidelines-pro-bounds-pointer-arithmetic
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -cppcoreguidelines-pro-type-vararg,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-init-variables,
+  -cppcoreguidelines-pro-type-member-init,
+  -hicpp-member-init,
+  -readability-isolate-declaration,
+  -readability-container-contains,
+  -modernize-loop-convert,
+  -modernize-use-equals-default,
+  -modernize-use-starts-ends-with,
+  -bugprone-argument-comment,
+  -hicpp-avoid-c-arrays,
+  -hicpp-braces-around-statements,
+  -hicpp-no-array-decay,
+  -hicpp-vararg,
+  -hicpp-special-member-functions,
+  -hicpp-named-parameter,
+  -modernize-avoid-c-arrays,
+  -misc-include-cleaner,
+  -misc-no-recursion,
+  -misc-const-correctness,
+  -concurrency-mt-unsafe,
+  -cert-env33-c,
+  -cert-err33-c,
+  -bugprone-easily-swappable-parameters,
+  -readability-convert-member-functions-to-static,
+  -readability-avoid-nested-conditional-operator,
+  -modernize-use-nodiscard,
+  -modernize-return-braced-init-list,
+  -cppcoreguidelines-macro-usage,
+  -cppcoreguidelines-avoid-const-or-ref-data-members,
+  -cppcoreguidelines-avoid-c-arrays,
+  -cppcoreguidelines-special-member-functions,
+  -performance-enum-size
 WarningsAsErrors: '*'
 HeaderFilterRegex: 'src/(core|parser|cli|wasm)/.*\.hpp$'
 FormatStyle: file

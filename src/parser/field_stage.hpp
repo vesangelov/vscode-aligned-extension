@@ -1,16 +1,17 @@
 #pragma once
 
+#include "core/analysis_result.hpp"
+#include "core/diagnostic.hpp"
+
+#include "parser/scope_stage.hpp"
+#include "parser/tokenizer.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <set>
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include "core/analysis_result.hpp"
-#include "core/diagnostic.hpp"
-#include "parser/scope_stage.hpp"
-#include "parser/tokenizer.hpp"
 
 // Stage 3 of the lightweight parser — field classification.
 // Spec: ADR-0010 §"Stage 3: Field classification — rules".
@@ -33,16 +34,16 @@ namespace core::parser
 
 struct ParsedField
 {
-    std::string                 name;
-    std::vector<std::string>    base_type_tokens;       // joined-by-space gives the base type
-    bool                        is_pointer          = false; // T* or T(*name)(...)
-    bool                        is_reference        = false; // T&
-    bool                        is_function_pointer = false; // T (*name)(args)
-    bool                        is_bitfield         = false; // T name : N
-    std::size_t                 bitfield_width      = 0;
-    std::vector<std::size_t>    array_dims;             // T name[N1][N2] → [N1, N2]
-    std::size_t                 source_line         = 0; // 1-based, from token line
-    std::size_t                 original_index      = 0; // position within the struct
+    std::string name;
+    std::vector<std::string> base_type_tokens; // joined-by-space gives the base type
+    bool is_pointer = false;                   // T* or T(*name)(...)
+    bool is_reference = false;                 // T&
+    bool is_function_pointer = false;          // T (*name)(args)
+    bool is_bitfield = false;                  // T name : N
+    std::size_t bitfield_width = 0;
+    std::vector<std::size_t> array_dims; // T name[N1][N2] → [N1, N2]
+    std::size_t source_line = 0;         // 1-based, from token line
+    std::size_t original_index = 0;      // position within the struct
 };
 
 struct FieldsResult
@@ -50,12 +51,12 @@ struct FieldsResult
     std::vector<ParsedField> fields;
 
     // Struct-level flags that propagate to ScopeInfo / OptimizationResult
-    bool        has_bitfield            = false; // → exclude from optimization
-    bool        is_polymorphic          = false; // → exclude from optimization (vtable not modeled v1.0)
-    bool        has_unsupported_feature = false; // template member, auto, decltype, fn-ptr-in-array
+    bool has_bitfield = false;            // → exclude from optimization
+    bool is_polymorphic = false;          // → exclude from optimization (vtable not modeled v1.0)
+    bool has_unsupported_feature = false; // template member, auto, decltype, fn-ptr-in-array
 
     // Aggregate info counts (emit one info diagnostic per non-zero count)
-    std::size_t methods_skipped       = 0;
+    std::size_t methods_skipped = 0;
     std::size_t static_fields_skipped = 0;
 
     // Tracks lines where MULTIPLE_DECL_ON_LINE was already emitted (dedup).
@@ -68,16 +69,14 @@ namespace detail
 class FieldClassifier
 {
 public:
-    FieldClassifier(std::string_view              clean_source,
-                    const ScopeInfo&              scope,
-                    const std::string&            filename,
-                    core::AnalysisResult&         diagnostics)
-        : body_(extractBody(clean_source, scope))
-        , tokens_(tokenize(body_))
-        , scope_(scope)
-        , filename_(filename)
-        , diagnostics_(diagnostics)
-    {}
+    FieldClassifier(std::string_view clean_source,
+                    const ScopeInfo& scope,
+                    const std::string& filename,
+                    core::AnalysisResult& diagnostics)
+        : body_(extractBody(clean_source, scope)), tokens_(tokenize(body_)), scope_(scope),
+          filename_(filename), diagnostics_(diagnostics)
+    {
+    }
 
     FieldClassifier(const FieldClassifier&) = delete;
     FieldClassifier(FieldClassifier&&) = delete;
@@ -96,53 +95,65 @@ private:
     {
         // The body byte range from Stage 2 covers the `{` ... `}` brace pair
         // inclusively. Skip the opening `{` and stop before the closing `}`.
-        if (s.body_end <= s.body_start) return {};
+        if (s.body_end <= s.body_start)
+            return {};
         const std::size_t from = s.body_start + 1;
-        if (from >= src.size()) return {};
+        if (from >= src.size())
+            return {};
         const std::size_t to = (s.body_end < src.size()) ? s.body_end : src.size();
-        if (to <= from) return {};
+        if (to <= from)
+            return {};
         return std::string(src.substr(from, to - from));
     }
 
     // ─── State ────────────────────────────────────────────────────────────
 
-    const std::string         body_;
-    const std::vector<Token>  tokens_;
-    const ScopeInfo&          scope_;
-    const std::string&        filename_;
-    core::AnalysisResult&     diagnostics_;
-    FieldsResult              result_;
-    std::size_t               pos_ = 0;
+    const std::string body_;
+    const std::vector<Token> tokens_;
+    const ScopeInfo& scope_;
+    const std::string& filename_;
+    core::AnalysisResult& diagnostics_;
+    FieldsResult result_;
+    std::size_t pos_ = 0;
 
     // ─── Token cursor helpers ─────────────────────────────────────────────
 
-    bool atEnd() const { return pos_ >= tokens_.size(); }
-    const Token& peek(std::size_t ahead = 0) const { return tokens_[pos_ + ahead]; }
-    void advance() { ++pos_; }
+    bool atEnd() const
+    {
+        return pos_ >= tokens_.size();
+    }
+    const Token& peek(std::size_t ahead = 0) const
+    {
+        return tokens_[pos_ + ahead];
+    }
+    void advance()
+    {
+        ++pos_;
+    }
 
     void pushWarn(std::string_view code, std::string msg, std::size_t line)
     {
         core::Diagnostic d;
-        d.code            = std::string(code);
-        d.severity        = core::Severity::Warning;
-        d.message         = std::move(msg);
-        d.location.file   = filename_;
-        d.location.line   = line;
-        d.struct_name     = scope_.name.empty() ? std::optional<std::string>{}
-                                                : std::optional<std::string>{scope_.name};
+        d.code = std::string(code);
+        d.severity = core::Severity::Warning;
+        d.message = std::move(msg);
+        d.location.file = filename_;
+        d.location.line = line;
+        d.struct_name = scope_.name.empty() ? std::optional<std::string>{}
+                                            : std::optional<std::string>{ scope_.name };
         diagnostics_.warnings.push_back(std::move(d));
     }
 
     void pushInfo(std::string_view code, std::string msg, std::size_t line)
     {
         core::Diagnostic d;
-        d.code            = std::string(code);
-        d.severity        = core::Severity::Info;
-        d.message         = std::move(msg);
-        d.location.file   = filename_;
-        d.location.line   = line;
-        d.struct_name     = scope_.name.empty() ? std::optional<std::string>{}
-                                                : std::optional<std::string>{scope_.name};
+        d.code = std::string(code);
+        d.severity = core::Severity::Info;
+        d.message = std::move(msg);
+        d.location.file = filename_;
+        d.location.line = line;
+        d.struct_name = scope_.name.empty() ? std::optional<std::string>{}
+                                            : std::optional<std::string>{ scope_.name };
         diagnostics_.warnings.push_back(std::move(d)); // info severity also lives in warnings[]
     }
 
@@ -170,8 +181,8 @@ private:
                 // Outer scope closing — leave for caller.
                 break;
             }
-            if (stmt.empty() && t.is_id
-                && (t.text == "struct" || t.text == "class" || t.text == "union"))
+            if (stmt.empty() && t.is_id &&
+                (t.text == "struct" || t.text == "class" || t.text == "union"))
             {
                 is_class_decl = true;
             }
@@ -182,8 +193,10 @@ private:
                 int depth = 1;
                 while (!atEnd() && depth > 0)
                 {
-                    if (peek().text == "{") ++depth;
-                    else if (peek().text == "}") --depth;
+                    if (peek().text == "{")
+                        ++depth;
+                    else if (peek().text == "}")
+                        --depth;
                     stmt.push_back(peek());
                     advance();
                 }
@@ -194,7 +207,8 @@ private:
                 }
                 // Inline method body — statement ends at the closing brace;
                 // consume optional trailing ';'.
-                if (!atEnd() && peek().text == ";") advance();
+                if (!atEnd() && peek().text == ";")
+                    advance();
                 break;
             }
             stmt.push_back(t);
@@ -211,11 +225,8 @@ private:
         {
             // Access specifiers terminate with ':' (not ';') — handle here so
             // they don't get glued onto the following field declaration.
-            if (peek().is_id
-                && pos_ + 1 < tokens_.size()
-                && tokens_[pos_ + 1].text == ":"
-                && (peek().text == "public" || peek().text == "private"
-                    || peek().text == "protected"))
+            if (peek().is_id && pos_ + 1 < tokens_.size() && tokens_[pos_ + 1].text == ":" &&
+                (peek().text == "public" || peek().text == "private" || peek().text == "protected"))
             {
                 pos_ += 2;
                 continue;
@@ -228,13 +239,13 @@ private:
 
     void classifyStatement(std::vector<Token> stmt)
     {
-        if (stmt.empty()) return;
+        if (stmt.empty())
+            return;
         const std::size_t start_line = stmt.front().line;
 
         // Access specifier: `public:` / `private:` / `protected:`
-        if (stmt.size() >= 2 && stmt[0].is_id && stmt[1].text == ":"
-            && (stmt[0].text == "public" || stmt[0].text == "private"
-                || stmt[0].text == "protected"))
+        if (stmt.size() >= 2 && stmt[0].is_id && stmt[1].text == ":" &&
+            (stmt[0].text == "public" || stmt[0].text == "private" || stmt[0].text == "protected"))
         {
             return;
         }
@@ -248,9 +259,9 @@ private:
                 {
                     result_.is_polymorphic = true;
                     pushWarn(core::diag::VIRTUAL_METHOD_DETECTED,
-                        "Struct '" + scope_.name
-                        + "' is polymorphic; vtable pointer not modeled in v1.0",
-                        start_line);
+                             "Struct '" + scope_.name +
+                                 "' is polymorphic; vtable pointer not modeled in v1.0",
+                             start_line);
                 }
                 return;
             }
@@ -275,7 +286,8 @@ private:
                 {
                     result_.has_unsupported_feature = true;
                     pushWarn(core::diag::UNSUPPORTED_FEATURE,
-                        "Member template not modeled in v1.0", start_line);
+                             "Member template not modeled in v1.0",
+                             start_line);
                 }
                 return;
             }
@@ -285,7 +297,8 @@ private:
                 {
                     result_.has_unsupported_feature = true;
                     pushWarn(core::diag::UNSUPPORTED_FEATURE,
-                        "auto/decltype field type not modeled in v1.0", start_line);
+                             "auto/decltype field type not modeled in v1.0",
+                             start_line);
                 }
                 return;
             }
@@ -330,16 +343,21 @@ private:
 
     // ─── Function-pointer pattern recognition (ADR-0010 Q1) ──────────────
 
-    static bool isFunctionPointerPattern(const std::vector<Token>& stmt,
-                                          std::size_t paren_pos)
+    static bool isFunctionPointerPattern(const std::vector<Token>& stmt, std::size_t paren_pos)
     {
         // Pattern: <base-type-tokens> ( * <id> ) ( <args> )
-        if (paren_pos + 4 >= stmt.size()) return false;
-        if (stmt[paren_pos].text     != "(") return false;
-        if (stmt[paren_pos + 1].text != "*") return false;
-        if (!stmt[paren_pos + 2].is_id)       return false;
-        if (stmt[paren_pos + 3].text != ")") return false;
-        if (stmt[paren_pos + 4].text != "(") return false;
+        if (paren_pos + 4 >= stmt.size())
+            return false;
+        if (stmt[paren_pos].text != "(")
+            return false;
+        if (stmt[paren_pos + 1].text != "*")
+            return false;
+        if (!stmt[paren_pos + 2].is_id)
+            return false;
+        if (stmt[paren_pos + 3].text != ")")
+            return false;
+        if (stmt[paren_pos + 4].text != "(")
+            return false;
         return true;
     }
 
@@ -371,8 +389,10 @@ private:
                 ++k;
                 while (k < stmt.size() && depth > 0)
                 {
-                    if (stmt[k].text == "[[") ++depth;
-                    else if (stmt[k].text == "]]") --depth;
+                    if (stmt[k].text == "[[")
+                        ++depth;
+                    else if (stmt[k].text == "]]")
+                        --depth;
                     ++k;
                 }
             }
@@ -385,8 +405,10 @@ private:
                     ++k;
                     while (k < stmt.size() && depth > 0)
                     {
-                        if (stmt[k].text == "(") ++depth;
-                        else if (stmt[k].text == ")") --depth;
+                        if (stmt[k].text == "(")
+                            ++depth;
+                        else if (stmt[k].text == ")")
+                            --depth;
                         ++k;
                     }
                 }
@@ -409,11 +431,14 @@ private:
                 std::size_t j = i + 1;
                 while (j < stmt.size() && depth > 0)
                 {
-                    if (stmt[j].text == "{") ++depth;
-                    else if (stmt[j].text == "}") --depth;
+                    if (stmt[j].text == "{")
+                        ++depth;
+                    else if (stmt[j].text == "}")
+                        --depth;
                     ++j;
                 }
-                if (depth == 0) body_close = j; // points one past `}`
+                if (depth == 0)
+                    body_close = j; // points one past `}`
                 break;
             }
         }
@@ -431,8 +456,9 @@ private:
             return;
         }
 
-        std::vector<Token> rest(stmt.begin() + body_close, stmt.end());
-        if (rest.empty()) return;
+        std::vector<Token> rest(stmt.begin() + static_cast<std::ptrdiff_t>(body_close), stmt.end());
+        if (rest.empty())
+            return;
 
         if (inner_type_name.empty())
         {
@@ -446,7 +472,7 @@ private:
         // requires "at most once per struct", and Stage 4 is the authoritative
         // source. Stage 3 simply parses the trailing declarator(s).
 
-        parseDeclaratorList(/*base=*/{inner_type_name}, rest, start_line);
+        parseDeclaratorList(/*base=*/{ inner_type_name }, rest, start_line);
     }
 
     // ─── Field statement parser ──────────────────────────────────────────
@@ -462,7 +488,8 @@ private:
                 continue;
             work.push_back(t);
         }
-        if (work.empty()) return;
+        if (work.empty())
+            return;
 
         // Walk forward to identify base-type tokens. Base-type tokens are:
         //   identifiers, ::, and balanced <...> template arguments.
@@ -474,21 +501,23 @@ private:
             const auto& t = work[k];
             if (t.is_id || t.text == "::")
             {
-                base_tokens.push_back(std::string(t.text));
+                base_tokens.emplace_back(t.text);
                 ++k;
                 continue;
             }
             if (t.text == "<")
             {
                 // Balanced template argument list
-                base_tokens.push_back(std::string(t.text));
+                base_tokens.emplace_back(t.text);
                 ++k;
                 int depth = 1;
                 while (k < work.size() && depth > 0)
                 {
-                    if (work[k].text == "<") ++depth;
-                    else if (work[k].text == ">") --depth;
-                    base_tokens.push_back(std::string(work[k].text));
+                    if (work[k].text == "<")
+                        ++depth;
+                    else if (work[k].text == ">")
+                        --depth;
+                    base_tokens.emplace_back(work[k].text);
                     ++k;
                 }
                 continue;
@@ -500,15 +529,13 @@ private:
         // it's a name-only declaration (e.g., `int x;` after qualifier strip).
         // Convention: name = last identifier of base_tokens.
         std::vector<Token> declarator_tokens(work.begin() + static_cast<std::ptrdiff_t>(k),
-                                              work.end());
+                                             work.end());
 
         bool first_is_name = false;
         std::string first_name;
-        if (declarator_tokens.empty()
-            || declarator_tokens.front().text == ","
-            || declarator_tokens.front().text == "="
-            || declarator_tokens.front().text == "["
-            || declarator_tokens.front().text == ":")
+        if (declarator_tokens.empty() || declarator_tokens.front().text == "," ||
+            declarator_tokens.front().text == "=" || declarator_tokens.front().text == "[" ||
+            declarator_tokens.front().text == ":")
         {
             // The last accumulated identifier is the field name.
             if (!base_tokens.empty())
@@ -525,17 +552,16 @@ private:
             return;
         }
 
-        parseDeclaratorList(base_tokens, declarator_tokens,
-                            start_line, first_is_name, first_name);
+        parseDeclaratorList(base_tokens, declarator_tokens, start_line, first_is_name, first_name);
     }
 
     // Variant entry: when the first declarator's name is already known (from
     // base-type accumulation collapsing onto the name).
-    void parseDeclaratorList(std::vector<std::string> base_tokens,
-                              const std::vector<Token>& decl_tokens,
-                              std::size_t start_line,
-                              bool first_decl_inline_name = false,
-                              std::string first_inline_name = "")
+    void parseDeclaratorList(const std::vector<std::string>& base_tokens,
+                             const std::vector<Token>& decl_tokens,
+                             std::size_t start_line,
+                             bool first_decl_inline_name = false,
+                             const std::string& first_inline_name = "")
     {
         // Split decl_tokens on top-level commas (commas not inside (), [], <>).
         std::vector<std::vector<Token>> declarators;
@@ -544,12 +570,18 @@ private:
 
         for (const auto& t : decl_tokens)
         {
-            if (t.text == "(") ++depth_paren;
-            else if (t.text == ")") --depth_paren;
-            else if (t.text == "[") ++depth_brk;
-            else if (t.text == "]") --depth_brk;
-            else if (t.text == "<") ++depth_ang;
-            else if (t.text == ">") --depth_ang;
+            if (t.text == "(")
+                ++depth_paren;
+            else if (t.text == ")")
+                --depth_paren;
+            else if (t.text == "[")
+                ++depth_brk;
+            else if (t.text == "]")
+                --depth_brk;
+            else if (t.text == "<")
+                ++depth_ang;
+            else if (t.text == ">")
+                --depth_ang;
 
             if (t.text == "," && depth_paren == 0 && depth_brk == 0 && depth_ang == 0)
             {
@@ -566,28 +598,27 @@ private:
             return;
 
         // Emit MULTIPLE_DECL_ON_LINE once per source line for multi-decls.
-        const std::size_t total_decls = declarators.size()
-            + (first_decl_inline_name && declarators.empty() ? 1 : 0);
-        if (total_decls > 1
-            && result_.multi_decl_warned_lines.find(start_line)
-               == result_.multi_decl_warned_lines.end())
+        const std::size_t total_decls =
+            declarators.size() + (first_decl_inline_name && declarators.empty() ? 1 : 0);
+        if (total_decls > 1 && result_.multi_decl_warned_lines.find(start_line) ==
+                                   result_.multi_decl_warned_lines.end())
         {
             result_.multi_decl_warned_lines.insert(start_line);
             pushWarn(core::diag::MULTIPLE_DECL_ON_LINE,
-                "Multi-declarator line — per-declarator pointer-binding honored",
-                start_line);
+                     "Multi-declarator line — per-declarator pointer-binding honored",
+                     start_line);
         }
 
         for (std::size_t idx = 0; idx < declarators.size(); ++idx)
         {
             ParsedField field;
             field.base_type_tokens = base_tokens;
-            field.source_line      = start_line;
-            field.original_index   = result_.fields.size();
+            field.source_line = start_line;
+            field.original_index = result_.fields.size();
 
             const bool inline_name = first_decl_inline_name && idx == 0;
-            parseSingleDeclarator(declarators[idx], field,
-                                  inline_name ? first_inline_name : std::string{});
+            parseSingleDeclarator(
+                declarators[idx], field, inline_name ? first_inline_name : std::string{});
 
             if (field.is_bitfield)
             {
@@ -595,9 +626,9 @@ private:
                 {
                     result_.has_bitfield = true;
                     pushWarn(core::diag::BITFIELD_DETECTED,
-                        "Struct '" + scope_.name
-                        + "' contains a bitfield; layout not modeled in v1.0",
-                        field.source_line);
+                             "Struct '" + scope_.name +
+                                 "' contains a bitfield; layout not modeled in v1.0",
+                             field.source_line);
                 }
                 continue; // bitfields are not emitted as plain fields
             }
@@ -608,15 +639,14 @@ private:
     }
 
     void parseSingleDeclarator(const std::vector<Token>& d,
-                                ParsedField& field,
-                                std::string preassigned_name)
+                               ParsedField& field,
+                               std::string preassigned_name)
     {
         std::size_t k = 0;
 
         // Function-pointer pattern: starts with `(` then `*` then id then `)` then `(`.
-        if (preassigned_name.empty() && d.size() >= 5
-            && d[0].text == "(" && d[1].text == "*"
-            && d[2].is_id && d[3].text == ")" && d[4].text == "(")
+        if (preassigned_name.empty() && d.size() >= 5 && d[0].text == "(" && d[1].text == "*" &&
+            d[2].is_id && d[3].text == ")" && d[4].text == "(")
         {
             field.is_pointer = true;
             field.is_function_pointer = true;
@@ -667,13 +697,21 @@ private:
             std::size_t dim = 0;
             if (k < d.size() && d[k].is_num)
             {
-                try { dim = std::stoul(std::string(d[k].text)); }
-                catch (...) { dim = 0; }
+                try
+                {
+                    dim = std::stoul(std::string(d[k].text));
+                }
+                catch (...)
+                {
+                    dim = 0;
+                }
                 ++k;
             }
             // Skip until `]`
-            while (k < d.size() && d[k].text != "]") ++k;
-            if (k < d.size()) ++k;
+            while (k < d.size() && d[k].text != "]")
+                ++k;
+            if (k < d.size())
+                ++k;
             field.array_dims.push_back(dim);
         }
 
@@ -683,8 +721,14 @@ private:
             ++k;
             if (k < d.size() && d[k].is_num)
             {
-                try { field.bitfield_width = std::stoul(std::string(d[k].text)); }
-                catch (...) { field.bitfield_width = 0; }
+                try
+                {
+                    field.bitfield_width = std::stoul(std::string(d[k].text));
+                }
+                catch (...)
+                {
+                    field.bitfield_width = 0;
+                }
                 field.is_bitfield = true;
                 ++k;
             }
@@ -700,27 +744,26 @@ private:
         if (result_.methods_skipped > 0)
         {
             pushInfo(core::diag::METHOD_SKIPPED,
-                "Skipped " + std::to_string(result_.methods_skipped)
-                + " method/ctor/dtor declaration(s) in struct '"
-                + scope_.name + "'", scope_.source_line);
+                     "Skipped " + std::to_string(result_.methods_skipped) +
+                         " method/ctor/dtor declaration(s) in struct '" + scope_.name + "'",
+                     scope_.source_line);
         }
         if (result_.static_fields_skipped > 0)
         {
             pushInfo(core::diag::STATIC_FIELD_SKIPPED,
-                "Skipped " + std::to_string(result_.static_fields_skipped)
-                + " static member(s) in struct '" + scope_.name + "'",
-                scope_.source_line);
+                     "Skipped " + std::to_string(result_.static_fields_skipped) +
+                         " static member(s) in struct '" + scope_.name + "'",
+                     scope_.source_line);
         }
     }
-
 };
 
 } // namespace detail
 
-inline FieldsResult classifyFields(std::string_view              clean_source,
-                                    const ScopeInfo&              scope,
-                                    const std::string&            filename,
-                                    core::AnalysisResult&         diagnostics)
+inline FieldsResult classifyFields(std::string_view clean_source,
+                                   const ScopeInfo& scope,
+                                   const std::string& filename,
+                                   core::AnalysisResult& diagnostics)
 {
     detail::FieldClassifier c(clean_source, scope, filename, diagnostics);
     return c.run();

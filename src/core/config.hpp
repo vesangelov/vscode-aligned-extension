@@ -1,13 +1,13 @@
 #pragma once
 
+#include "core/log.hpp"
+#include "core/types.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
-
-#include "core/log.hpp"
-#include "core/types.hpp"
 
 // Effective configuration after the 5-level cascade — ADR-0008.
 //
@@ -23,14 +23,14 @@ namespace core
 enum class Variant : std::uint8_t
 {
     Lightweight = 0, // Variant A: WASM, regex/string-based parser
-    Libclang    = 1  // Variant B: CLI subprocess, full C++ frontend
+    Libclang = 1     // Variant B: CLI subprocess, full C++ frontend
 };
 
 enum class StdlibImpl : std::uint8_t
 {
     Libstdcxx = 0, // GCC default; default on Linux
-    Libcxx    = 1, // LLVM/Apple default; default on macOS
-    MsvcStl   = 2  // MSVC default; default on Windows
+    Libcxx = 1,    // LLVM/Apple default; default on macOS
+    MsvcStl = 2    // MSVC default; default on Windows
 };
 
 enum class OutputFormat : std::uint8_t
@@ -41,9 +41,9 @@ enum class OutputFormat : std::uint8_t
 
 struct LibclangConfig
 {
-    std::optional<std::string> path;              // explicit libclang location
-    std::optional<std::string> compile_commands;  // explicit path to JSON DB
-    std::size_t                timeout_seconds = 5;
+    std::optional<std::string> path;             // explicit libclang location
+    std::optional<std::string> compile_commands; // explicit path to JSON DB
+    std::size_t timeout_seconds = 5;
 };
 
 struct LoggingConfig
@@ -53,8 +53,8 @@ struct LoggingConfig
 
 struct OutputConfig
 {
-    OutputFormat format                       = OutputFormat::Text;
-    double       padding_percentage_threshold = 5.0;  // ADR-0010 Q6
+    OutputFormat format = OutputFormat::Text;
+    double padding_percentage_threshold = 5.0; // ADR-0010 Q6
 };
 
 // Custom type registry entry — ADR-0005 layer 7.
@@ -66,17 +66,20 @@ struct ConfigTypeEntry
 
 struct Config
 {
-    TargetPlatform                          platform     = TargetPlatform::X86_64_LINUX;
-    Variant                                 variant      = Variant::Lightweight;
-    StdlibImpl                              stdlib_impl  = StdlibImpl::Libstdcxx;
-    std::map<std::string, ConfigTypeEntry>  types;     // user-defined type registrations
-    LibclangConfig                          libclang;
-    LoggingConfig                           logging;
-    OutputConfig                            output;
+    TargetPlatform platform = TargetPlatform::X86_64_LINUX;
+    Variant variant = Variant::Lightweight;
+    StdlibImpl stdlib_impl = StdlibImpl::Libstdcxx;
+    std::map<std::string, ConfigTypeEntry> types; // user-defined type registrations
+    LibclangConfig libclang;
+    LoggingConfig logging;
+    OutputConfig output;
 };
 
 // Default constructor returns the layer-5 (built-in) Config. Layer 1–4 loaders
 // (planned) merge into a Config seeded from this.
-inline Config defaultConfig() { return Config{}; }
+inline Config defaultConfig()
+{
+    return Config{};
+}
 
 } // namespace core

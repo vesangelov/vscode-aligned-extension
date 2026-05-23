@@ -9,29 +9,33 @@
 // dev builds). The WASM module is compiled with MODULARIZE=1 and loaded
 // asynchronously on first analysis request.
 
-#include <emscripten/bind.h>
-
-#include <string>
-
 #include "core/config.hpp"
 #include "core/reporter.hpp"
 #include "core/types.hpp"
+
 #include "parser/pipeline.hpp"
+
+#include <emscripten/bind.h>
+#include <string>
 
 namespace
 {
 
 TargetPlatform parsePlatform(const std::string& s)
 {
-    if (s == "x86_64-windows") return TargetPlatform::X86_64_WINDOWS;
-    if (s == "x86_32")         return TargetPlatform::X86_32;
+    if (s == "x86_64-windows")
+        return TargetPlatform::X86_64_WINDOWS;
+    if (s == "x86_32")
+        return TargetPlatform::X86_32;
     return TargetPlatform::X86_64_LINUX;
 }
 
 core::StdlibImpl parseStdlibImpl(const std::string& s)
 {
-    if (s == "libcxx")   return core::StdlibImpl::Libcxx;
-    if (s == "msvc-stl") return core::StdlibImpl::MsvcStl;
+    if (s == "libcxx")
+        return core::StdlibImpl::Libcxx;
+    if (s == "msvc-stl")
+        return core::StdlibImpl::MsvcStl;
     return core::StdlibImpl::Libstdcxx;
 }
 
@@ -42,17 +46,17 @@ core::StdlibImpl parseStdlibImpl(const std::string& s)
 //   stdlib     — "libstdcxx" | "libcxx" | "msvc-stl"
 //   filename   — used for diagnostic locations (purely informational in WASM)
 //   threshold  — padding-percentage threshold; below this, no reorder suggested
-std::string analyzeSource(std::string source,
-                          std::string platform,
-                          std::string stdlib,
-                          std::string filename,
-                          double      threshold)
+std::string analyzeSource(const std::string& source,
+                          const std::string& platform,
+                          const std::string& stdlib,
+                          const std::string& filename,
+                          double threshold)
 {
     core::Config cfg;
-    cfg.platform                          = parsePlatform(platform);
-    cfg.stdlib_impl                       = parseStdlibImpl(stdlib);
-    cfg.variant                           = core::Variant::Lightweight;
-    cfg.output.format                     = core::OutputFormat::Json;
+    cfg.platform = parsePlatform(platform);
+    cfg.stdlib_impl = parseStdlibImpl(stdlib);
+    cfg.variant = core::Variant::Lightweight;
+    cfg.output.format = core::OutputFormat::Json;
     cfg.output.padding_percentage_threshold =
         (threshold >= 0.0 && threshold <= 100.0) ? threshold : 5.0;
 

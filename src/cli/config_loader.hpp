@@ -1,12 +1,12 @@
 #pragma once
 
-#include <map>
-#include <optional>
-#include <string>
-
 #include "core/analysis_result.hpp"
 #include "core/config.hpp"
 #include "core/types.hpp"
+
+#include <map>
+#include <optional>
+#include <string>
 
 // CLI-side configuration loader — ADR-0008 5-level cascade.
 //
@@ -22,7 +22,7 @@ namespace cli
 // detection does not leak into test outcomes.
 struct HostInfo
 {
-    TargetPlatform   platform;
+    TargetPlatform platform;
     core::StdlibImpl stdlib;
 };
 
@@ -59,7 +59,8 @@ struct ConfigSources
 // ADR-0008 §"CLI flag mapping". Unknown flags become Diagnostic warnings.
 //
 // The positional input file path (if present) is returned via out_input_file.
-ConfigSources parseCliArgs(int argc, char** argv,
+ConfigSources parseCliArgs(int argc,
+                           char** argv,
                            std::optional<std::string>& out_input_file,
                            core::AnalysisResult& diagnostics);
 

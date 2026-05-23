@@ -1,7 +1,7 @@
-#include <gtest/gtest.h>
-
 #include "parser/field_stage.hpp"
 #include "parser/scope_stage.hpp"
+
+#include <gtest/gtest.h>
 
 namespace
 {
@@ -16,11 +16,11 @@ using core::parser::ScopeInfo;
 // diagnostics from BOTH stages so tests can inspect them.
 struct FieldCase
 {
-    std::string                 filename = "x.hpp";
-    core::AnalysisResult        diags;
-    core::parser::ScopeResult   scope_result;
-    FieldsResult                fields;
-    std::string                 src;
+    std::string filename = "x.hpp";
+    core::AnalysisResult diags;
+    core::parser::ScopeResult scope_result;
+    FieldsResult fields;
+    std::string src;
 
     void run(std::string s)
     {
@@ -28,15 +28,16 @@ struct FieldCase
         scope_result = discoverScopes(src, filename, diags);
         if (!scope_result.scopes.empty())
         {
-            fields = classifyFields(src, scope_result.scopes.front(),
-                                     filename, diags);
+            fields = classifyFields(src, scope_result.scopes.front(), filename, diags);
         }
     }
 };
 
 bool hasDiag(const std::vector<core::Diagnostic>& v, std::string_view code)
 {
-    for (const auto& d : v) if (d.code == code) return true;
+    for (const auto& d : v)
+        if (d.code == code)
+            return true;
     return false;
 }
 
@@ -45,7 +46,8 @@ std::string joinBaseType(const std::vector<std::string>& toks)
     std::string s;
     for (std::size_t i = 0; i < toks.size(); ++i)
     {
-        if (i > 0) s += ' ';
+        if (i > 0)
+            s += ' ';
         s += toks[i];
     }
     return s;
@@ -376,7 +378,8 @@ TEST(FieldStage, MultiDecl_WarningOncePerLine)
     // Two source lines with multi-decls (same line in this single-line source).
     std::size_t count = 0;
     for (const auto& d : c.diags.warnings)
-        if (d.code == "MULTIPLE_DECL_ON_LINE") ++count;
+        if (d.code == "MULTIPLE_DECL_ON_LINE")
+            ++count;
     // Both multi-decls are on the same line → emitted once.
     EXPECT_EQ(count, 1u);
 }
@@ -386,12 +389,11 @@ TEST(FieldStage, MultiDecl_WarningOncePerLine)
 TEST(FieldStage, SourceLine_Captured)
 {
     FieldCase c;
-    c.run(
-        "struct S {\n"
-        "    int a;\n"
-        "    int b;\n"
-        "    int c;\n"
-        "};\n");
+    c.run("struct S {\n"
+          "    int a;\n"
+          "    int b;\n"
+          "    int c;\n"
+          "};\n");
     ASSERT_EQ(c.fields.fields.size(), 3u);
     EXPECT_EQ(c.fields.fields[0].source_line, 2u);
     EXPECT_EQ(c.fields.fields[1].source_line, 3u);
@@ -403,19 +405,18 @@ TEST(FieldStage, SourceLine_Captured)
 TEST(FieldStage, ComplexInput_AllArtefactsPresent)
 {
     FieldCase c;
-    c.run(
-        "struct Order {\n"
-        "public:\n"
-        "    Order();\n"
-        "    ~Order();\n"
-        "    static int next_id;\n"
-        "    int        id;\n"
-        "    double     price;\n"
-        "    uint64_t   timestamp;\n"
-        "    char       symbol[8];\n"
-        "    int        flags : 4;\n"
-        "    void       process();\n"
-        "};\n");
+    c.run("struct Order {\n"
+          "public:\n"
+          "    Order();\n"
+          "    ~Order();\n"
+          "    static int next_id;\n"
+          "    int        id;\n"
+          "    double     price;\n"
+          "    uint64_t   timestamp;\n"
+          "    char       symbol[8];\n"
+          "    int        flags : 4;\n"
+          "    void       process();\n"
+          "};\n");
     EXPECT_TRUE(c.fields.has_bitfield);
     EXPECT_GE(c.fields.methods_skipped, 3u);
     EXPECT_GE(c.fields.static_fields_skipped, 1u);

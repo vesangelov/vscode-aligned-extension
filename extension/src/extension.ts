@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 
 import { Analyzer } from './analyzer';
+import { DeepAnalyzer } from './deep-analyzer';
 import { DiagnosticProvider, setOutputChannel } from './diagnostic-provider';
 import { LayoutHoverProvider } from './hover-provider';
 import { ReorderCodeActionProvider } from './reorder-action-provider';
@@ -51,7 +52,9 @@ export function activate(context: vscode.ExtensionContext): void
     setStatus('$(zap) struct-align', 'struct-align is active. Click for Output.');
 
     analyzer = new Analyzer(context.extensionPath, outputChannel);
-    diagnosticProvider = new DiagnosticProvider(analyzer);
+    const deepAnalyzer = new DeepAnalyzer(outputChannel);
+    diagnosticProvider = new DiagnosticProvider(analyzer, deepAnalyzer);
+    context.subscriptions.push({ dispose: () => deepAnalyzer.dispose() });
 
     // Quick Fix: reorder struct fields.
     const reorderProvider = new ReorderCodeActionProvider(diagnosticProvider);
@@ -101,6 +104,41 @@ export function activate(context: vscode.ExtensionContext): void
     context.subscriptions.push(
         vscode.workspace.onDidCloseTextDocument((doc) => {
             diagnosticProvider?.clear(doc.uri);
+        })
+    );
+
+    // On save: trigger deep (libclang) analysis if user has opted in.
+    context.subscriptions.push(
+        vscode.workspace.onDidSaveTextDocument((doc) => {
+            if (!isSupported(doc)) return;
+            const cfg = vscode.workspace.getConfiguration('structAlign');
+            const mode = cfg.get<string>('deepAnalysis', 'off');
+            if (mode === 'on-save')
+            {
+                log(`onDidSaveTextDocument: triggering deep analysis for ${doc.fileName}`);
+                void diagnosticProvider?.runDeepAnalysis(doc);
+            }
+        })
+    );
+
+    // Manual deep analysis command (works regardless of `deepAnalysis` mode).
+    context.subscriptions.push(
+        vscode.commands.registerCommand('structAlign.runDeepAnalysis', () => {
+            const editor = vscode.window.activeTextEditor;
+            if (!editor)
+            {
+                void vscode.window.showInformationMessage(
+                    'struct-align: no active editor');
+                return;
+            }
+            if (!isSupported(editor.document))
+            {
+                void vscode.window.showInformationMessage(
+                    'struct-align: not a C/C++ file');
+                return;
+            }
+            log(`manual deep analysis requested: ${editor.document.fileName}`);
+            void diagnosticProvider?.runDeepAnalysis(editor.document);
         })
     );
 

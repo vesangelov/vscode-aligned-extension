@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 
 import { Analyzer } from './analyzer';
+import { DeepAnalyzer } from './deep-analyzer';
 import type { AnalysisResult, Diagnostic as StructAlignDiagnostic } from './types';
 
 let outputChannel: vscode.OutputChannel | undefined;
@@ -48,7 +49,10 @@ export class DiagnosticProvider
         paddingRanges: vscode.Range[];
     }> = new Map();
 
-    constructor(private readonly analyzer: Analyzer)
+    constructor(
+        private readonly analyzer: Analyzer,
+        private readonly deepAnalyzer?: DeepAnalyzer
+    )
     {
         this.collection = vscode.languages.createDiagnosticCollection('struct-align');
 
@@ -88,6 +92,52 @@ export class DiagnosticProvider
             this.debounce.delete(key);
             void this.analyze(doc);
         }, 150));
+    }
+
+    /**
+     * Trigger Variant B (libclang) analysis via subprocess. When successful,
+     * the result REPLACES Variant A diagnostics for this document (libclang
+     * is authoritative — no STDLIB_HEURISTIC noise, no UNKNOWN_TYPE for
+     * in-workspace types). On failure, Variant A's prior results stand and
+     * a notification is shown.
+     */
+    async runDeepAnalysis(doc: vscode.TextDocument): Promise<void>
+    {
+        if (!this.deepAnalyzer)
+        {
+            log('deep analysis requested but no DeepAnalyzer instance');
+            return;
+        }
+        const cfg = vscode.workspace.getConfiguration('structAlign');
+
+        log(`runDeepAnalysis: ${doc.fileName}`);
+        const outcome = await this.deepAnalyzer.analyze({
+            filePath:            doc.fileName,
+            platform:            cfg.get<string>('platform',   'x86_64-linux'),
+            stdlibImpl:          cfg.get<string>('stdlibImpl', 'libstdcxx'),
+            threshold:           cfg.get<number>('paddingThreshold', 5),
+            cliPath:             cfg.get<string>('cliPath', '') ?? '',
+            compileCommandsPath: cfg.get<string>('compileCommandsPath', '') ?? '',
+            timeoutSec:          cfg.get<number>('deepAnalysisTimeoutSec', 5),
+        });
+
+        if (outcome.cancelled)
+        {
+            log('  cancelled by newer request');
+            return;
+        }
+        if (outcome.error)
+        {
+            log(`  ERROR: ${outcome.error}`);
+            void vscode.window.showWarningMessage(
+                `struct-align deep analysis failed: ${outcome.error.split('\n')[0]}`);
+            return;
+        }
+        if (outcome.result)
+        {
+            log(`  OK: ${outcome.result.structs.length} structs from libclang`);
+            this.publish(doc.uri, outcome.result, /*deep=*/true);
+        }
     }
 
     async analyze(doc: vscode.TextDocument): Promise<void>
@@ -131,8 +181,9 @@ export class DiagnosticProvider
         editor.setDecorations(this.paddingDecoration, dec.paddingRanges);
     }
 
-    private publish(uri: vscode.Uri, result: AnalysisResult): void
+    private publish(uri: vscode.Uri, result: AnalysisResult, deep: boolean = false): void
     {
+        const sourceLabel = deep ? 'struct-align (libclang)' : 'struct-align';
         this.latestResults.set(uri.toString(), result);
 
         const items: vscode.Diagnostic[] = [];
@@ -161,7 +212,7 @@ export class DiagnosticProvider
                     `Reorder → ${s.optimized!.total_size}B. Press Ctrl+. to apply.`;
                 const diag = new vscode.Diagnostic(
                     range, msg, vscode.DiagnosticSeverity.Warning);
-                diag.source = 'struct-align';
+                diag.source = sourceLabel;
                 diag.code = 'OPTIMIZATION_AVAILABLE';
                 items.push(diag);
 
@@ -180,7 +231,7 @@ export class DiagnosticProvider
                             `(align to ${f.alignment}-byte boundary)`;
                         const fdiag = new vscode.Diagnostic(
                             frange, fmsg, vscode.DiagnosticSeverity.Information);
-                        fdiag.source = 'struct-align';
+                        fdiag.source = sourceLabel;
                         fdiag.code = 'PADDING_BEFORE_FIELD';
                         items.push(fdiag);
 
@@ -193,7 +244,7 @@ export class DiagnosticProvider
         // Pass-through warnings + errors from the analyzer (BITFIELD_DETECTED etc.).
         for (const d of [...result.warnings, ...result.errors])
         {
-            items.push(this.toVsDiag(d));
+            items.push(this.toVsDiag(d, sourceLabel));
         }
 
         this.collection.set(uri, items);
@@ -234,7 +285,7 @@ export class DiagnosticProvider
         });
     }
 
-    private toVsDiag(d: StructAlignDiagnostic): vscode.Diagnostic
+    private toVsDiag(d: StructAlignDiagnostic, source: string = 'struct-align'): vscode.Diagnostic
     {
         const line = Math.max(0, (d.location?.line ?? 1) - 1);
         const range = new vscode.Range(line, 0, line, Number.MAX_SAFE_INTEGER);
@@ -243,7 +294,7 @@ export class DiagnosticProvider
           : d.severity === 'warning' ? vscode.DiagnosticSeverity.Warning
           : vscode.DiagnosticSeverity.Information;
         const v = new vscode.Diagnostic(range, `[${d.code}] ${d.message}`, severity);
-        v.source = 'struct-align';
+        v.source = source;
         v.code = d.code;
         return v;
     }

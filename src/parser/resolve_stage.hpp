@@ -1,5 +1,14 @@
 #pragma once
 
+#include "core/analysis_result.hpp"
+#include "core/config.hpp"
+#include "core/diagnostic.hpp"
+#include "core/stdlib_types.hpp"
+#include "core/types.hpp"
+
+#include "parser/field_stage.hpp"
+#include "parser/lex_stage.hpp"
+
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -7,14 +16,6 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
-
-#include "core/analysis_result.hpp"
-#include "core/config.hpp"
-#include "core/diagnostic.hpp"
-#include "core/stdlib_types.hpp"
-#include "core/types.hpp"
-#include "parser/field_stage.hpp"
-#include "parser/lex_stage.hpp"
 
 // Stage 4 of the lightweight parser — type resolution.
 // Spec: ADR-0005 §"Resolution pipeline (Variant A)" — eight-step ladder:
@@ -45,9 +46,9 @@ enum class ResolutionKind : std::uint8_t
 
 struct ResolvedField
 {
-    FieldInfo      info;     // name + PrimitiveType + TypeInfo + original_index
+    FieldInfo info; // name + PrimitiveType + TypeInfo + original_index
     ResolutionKind kind;
-    std::size_t    source_line = 0;
+    std::size_t source_line = 0;
 };
 
 struct ResolveResult
@@ -55,13 +56,13 @@ struct ResolveResult
     std::vector<ResolvedField> fields;
 
     // Flags relayed from parsing + resolution
-    bool        has_bitfield        = false;
-    bool        is_polymorphic      = false;
-    bool        has_unknown_type    = false;
-    bool        stdlib_used         = false; // → STDLIB_HEURISTIC warning emitted
-    bool        annotation_used     = false;
-    bool        registry_used       = false;
-    bool        cascade_used        = false;
+    bool has_bitfield = false;
+    bool is_polymorphic = false;
+    bool has_unknown_type = false;
+    bool stdlib_used = false; // → STDLIB_HEURISTIC warning emitted
+    bool annotation_used = false;
+    bool registry_used = false;
+    bool cascade_used = false;
 };
 
 // Helper accessible to the resolver: lookup the layout (size + alignment) of
@@ -71,13 +72,14 @@ class CascadeLookup
 public:
     void put(const std::string& name, std::size_t size, std::size_t alignment)
     {
-        sizes_[name] = {size, alignment};
+        sizes_[name] = { size, alignment };
     }
 
     std::optional<std::pair<std::size_t, std::size_t>> find(const std::string& name) const
     {
         auto it = sizes_.find(name);
-        if (it == sizes_.end()) return std::nullopt;
+        if (it == sizes_.end())
+            return std::nullopt;
         return it->second;
     }
 
@@ -93,7 +95,8 @@ inline std::string joinTokens(const std::vector<std::string>& toks)
     std::string s;
     for (std::size_t i = 0; i < toks.size(); ++i)
     {
-        if (i > 0) s += ' ';
+        if (i > 0)
+            s += ' ';
         s += toks[i];
     }
     return s;
@@ -104,58 +107,59 @@ inline std::string joinTokens(const std::vector<std::string>& toks)
 inline std::optional<PrimitiveType> recognizePrimitiveType(const std::string& combined)
 {
     static const std::map<std::string, PrimitiveType> table = {
-        {"bool",                PrimitiveType::BOOL},
-        {"char",                PrimitiveType::CHAR},
-        {"signed char",         PrimitiveType::CHAR},
-        {"unsigned char",       PrimitiveType::UCHAR},
-        {"short",               PrimitiveType::SHORT},
-        {"signed short",        PrimitiveType::SHORT},
-        {"short int",           PrimitiveType::SHORT},
-        {"signed short int",    PrimitiveType::SHORT},
-        {"unsigned short",      PrimitiveType::USHORT},
-        {"unsigned short int",  PrimitiveType::USHORT},
-        {"int",                 PrimitiveType::INT},
-        {"signed",              PrimitiveType::INT},
-        {"signed int",          PrimitiveType::INT},
-        {"unsigned",            PrimitiveType::UINT},
-        {"unsigned int",        PrimitiveType::UINT},
-        {"long",                PrimitiveType::LONG},
-        {"long int",            PrimitiveType::LONG},
-        {"signed long",         PrimitiveType::LONG},
-        {"signed long int",     PrimitiveType::LONG},
-        {"unsigned long",       PrimitiveType::ULONG},
-        {"unsigned long int",   PrimitiveType::ULONG},
-        {"long long",           PrimitiveType::LONGLONG},
-        {"long long int",       PrimitiveType::LONGLONG},
-        {"signed long long",    PrimitiveType::LONGLONG},
-        {"unsigned long long",  PrimitiveType::ULONGLONG},
-        {"float",               PrimitiveType::FLOAT},
-        {"double",              PrimitiveType::DOUBLE},
-        {"long double",         PrimitiveType::LONG_DOUBLE},
-        {"int8_t",              PrimitiveType::INT8},
-        {"uint8_t",             PrimitiveType::UINT8},
-        {"int16_t",             PrimitiveType::INT16},
-        {"uint16_t",            PrimitiveType::UINT16},
-        {"int32_t",             PrimitiveType::INT32},
-        {"uint32_t",            PrimitiveType::UINT32},
-        {"int64_t",             PrimitiveType::INT64},
-        {"uint64_t",            PrimitiveType::UINT64},
-        {"size_t",              PrimitiveType::SIZE_T},
-        {"ptrdiff_t",           PrimitiveType::PTRDIFF_T},
-        {"std :: size_t",       PrimitiveType::SIZE_T},
-        {"std :: ptrdiff_t",    PrimitiveType::PTRDIFF_T},
-        {"std :: int8_t",       PrimitiveType::INT8},
-        {"std :: uint8_t",      PrimitiveType::UINT8},
-        {"std :: int16_t",      PrimitiveType::INT16},
-        {"std :: uint16_t",     PrimitiveType::UINT16},
-        {"std :: int32_t",      PrimitiveType::INT32},
-        {"std :: uint32_t",     PrimitiveType::UINT32},
-        {"std :: int64_t",      PrimitiveType::INT64},
-        {"std :: uint64_t",     PrimitiveType::UINT64},
+        { "bool", PrimitiveType::BOOL },
+        { "char", PrimitiveType::CHAR },
+        { "signed char", PrimitiveType::CHAR },
+        { "unsigned char", PrimitiveType::UCHAR },
+        { "short", PrimitiveType::SHORT },
+        { "signed short", PrimitiveType::SHORT },
+        { "short int", PrimitiveType::SHORT },
+        { "signed short int", PrimitiveType::SHORT },
+        { "unsigned short", PrimitiveType::USHORT },
+        { "unsigned short int", PrimitiveType::USHORT },
+        { "int", PrimitiveType::INT },
+        { "signed", PrimitiveType::INT },
+        { "signed int", PrimitiveType::INT },
+        { "unsigned", PrimitiveType::UINT },
+        { "unsigned int", PrimitiveType::UINT },
+        { "long", PrimitiveType::LONG },
+        { "long int", PrimitiveType::LONG },
+        { "signed long", PrimitiveType::LONG },
+        { "signed long int", PrimitiveType::LONG },
+        { "unsigned long", PrimitiveType::ULONG },
+        { "unsigned long int", PrimitiveType::ULONG },
+        { "long long", PrimitiveType::LONGLONG },
+        { "long long int", PrimitiveType::LONGLONG },
+        { "signed long long", PrimitiveType::LONGLONG },
+        { "unsigned long long", PrimitiveType::ULONGLONG },
+        { "float", PrimitiveType::FLOAT },
+        { "double", PrimitiveType::DOUBLE },
+        { "long double", PrimitiveType::LONG_DOUBLE },
+        { "int8_t", PrimitiveType::INT8 },
+        { "uint8_t", PrimitiveType::UINT8 },
+        { "int16_t", PrimitiveType::INT16 },
+        { "uint16_t", PrimitiveType::UINT16 },
+        { "int32_t", PrimitiveType::INT32 },
+        { "uint32_t", PrimitiveType::UINT32 },
+        { "int64_t", PrimitiveType::INT64 },
+        { "uint64_t", PrimitiveType::UINT64 },
+        { "size_t", PrimitiveType::SIZE_T },
+        { "ptrdiff_t", PrimitiveType::PTRDIFF_T },
+        { "std :: size_t", PrimitiveType::SIZE_T },
+        { "std :: ptrdiff_t", PrimitiveType::PTRDIFF_T },
+        { "std :: int8_t", PrimitiveType::INT8 },
+        { "std :: uint8_t", PrimitiveType::UINT8 },
+        { "std :: int16_t", PrimitiveType::INT16 },
+        { "std :: uint16_t", PrimitiveType::UINT16 },
+        { "std :: int32_t", PrimitiveType::INT32 },
+        { "std :: uint32_t", PrimitiveType::UINT32 },
+        { "std :: int64_t", PrimitiveType::INT64 },
+        { "std :: uint64_t", PrimitiveType::UINT64 },
     };
 
     auto it = table.find(combined);
-    if (it != table.end()) return it->second;
+    if (it != table.end())
+        return it->second;
     return std::nullopt;
 }
 
@@ -165,16 +169,16 @@ inline core::Diagnostic makeDiag(std::string_view code,
                                  const std::string& filename,
                                  std::size_t line,
                                  std::optional<std::string> struct_name = {},
-                                 std::optional<std::string> field_name  = {})
+                                 std::optional<std::string> field_name = {})
 {
     core::Diagnostic d;
-    d.code            = std::string(code);
-    d.severity        = sev;
-    d.message         = std::move(msg);
-    d.location.file   = filename;
-    d.location.line   = line;
-    d.struct_name     = std::move(struct_name);
-    d.field_name      = std::move(field_name);
+    d.code = std::string(code);
+    d.severity = sev;
+    d.message = std::move(msg);
+    d.location.file = filename;
+    d.location.line = line;
+    d.struct_name = std::move(struct_name);
+    d.field_name = std::move(field_name);
     return d;
 }
 
@@ -183,30 +187,27 @@ inline core::Diagnostic makeDiag(std::string_view code,
 class TypeResolver
 {
 public:
-    TypeResolver(TargetPlatform                                 platform,
-                 core::StdlibImpl                               stdlib_impl,
-                 const std::map<std::string, PrimitiveType>&    typedefs,
+    TypeResolver(TargetPlatform platform,
+                 core::StdlibImpl stdlib_impl,
+                 const std::map<std::string, PrimitiveType>& typedefs,
                  const std::map<std::string, core::ConfigTypeEntry>& registry,
-                 const std::vector<Annotation>&                 annotations,
-                 const CascadeLookup&                           cascade)
-        : platform_(platform)
-        , stdlib_impl_(stdlib_impl)
-        , typedefs_(typedefs)
-        , registry_(registry)
-        , cascade_(cascade)
+                 const std::vector<Annotation>& annotations,
+                 const CascadeLookup& cascade)
+        : platform_(platform), stdlib_impl_(stdlib_impl), typedefs_(typedefs), registry_(registry),
+          cascade_(cascade)
     {
         // Index annotations by the line they apply to (annotation_line + 1).
         for (const auto& a : annotations)
             annotations_by_field_line_[a.line + 1] = a;
     }
 
-    ResolveResult resolveAll(const FieldsResult&            parsed,
-                              const std::string&            scope_name,
-                              const std::string&            filename,
-                              core::AnalysisResult&         diagnostics) const
+    ResolveResult resolveAll(const FieldsResult& parsed,
+                             const std::string& scope_name,
+                             const std::string& filename,
+                             core::AnalysisResult& diagnostics) const
     {
         ResolveResult result;
-        result.has_bitfield   = parsed.has_bitfield;
+        result.has_bitfield = parsed.has_bitfield;
         result.is_polymorphic = parsed.is_polymorphic;
 
         std::size_t order_index = 0;
@@ -217,10 +218,14 @@ public:
             {
                 result.fields.push_back(*rf);
                 ++order_index;
-                if (rf->kind == ResolutionKind::CustomStdlib)    result.stdlib_used     = true;
-                if (rf->kind == ResolutionKind::CustomAnnotated) result.annotation_used = true;
-                if (rf->kind == ResolutionKind::CustomRegistry)  result.registry_used   = true;
-                if (rf->kind == ResolutionKind::CustomCascade)   result.cascade_used    = true;
+                if (rf->kind == ResolutionKind::CustomStdlib)
+                    result.stdlib_used = true;
+                if (rf->kind == ResolutionKind::CustomAnnotated)
+                    result.annotation_used = true;
+                if (rf->kind == ResolutionKind::CustomRegistry)
+                    result.registry_used = true;
+                if (rf->kind == ResolutionKind::CustomCascade)
+                    result.cascade_used = true;
             }
             else
             {
@@ -232,46 +237,60 @@ public:
         if (result.stdlib_used)
         {
             diagnostics.warnings.push_back(detail::makeDiag(
-                core::diag::STDLIB_HEURISTIC, core::Severity::Warning,
-                "Struct '" + scope_name + "' uses stdlib heuristic types; "
-                "size depends on stdlib implementation (libstdc++/libc++/MSVC).",
-                filename, /*line=*/0, scope_name));
+                core::diag::STDLIB_HEURISTIC,
+                core::Severity::Warning,
+                "Struct '" + scope_name +
+                    "' uses stdlib heuristic types; "
+                    "size depends on stdlib implementation (libstdc++/libc++/MSVC).",
+                filename,
+                /*line=*/0,
+                scope_name));
         }
         if (result.annotation_used)
         {
             diagnostics.warnings.push_back(detail::makeDiag(
-                core::diag::ANNOTATION_OVERRIDE_USED, core::Severity::Info,
+                core::diag::ANNOTATION_OVERRIDE_USED,
+                core::Severity::Info,
                 "Struct '" + scope_name + "' has fields with `@struct-align:` overrides",
-                filename, /*line=*/0, scope_name));
+                filename,
+                /*line=*/0,
+                scope_name));
         }
         if (result.cascade_used)
         {
             diagnostics.warnings.push_back(detail::makeDiag(
-                core::diag::IN_FILE_CASCADE_USED, core::Severity::Info,
+                core::diag::IN_FILE_CASCADE_USED,
+                core::Severity::Info,
                 "Struct '" + scope_name + "' references in-file types resolved by cascade",
-                filename, /*line=*/0, scope_name));
+                filename,
+                /*line=*/0,
+                scope_name));
         }
         if (result.registry_used)
         {
-            diagnostics.warnings.push_back(detail::makeDiag(
-                core::diag::REGISTRY_OVERRIDE_USED, core::Severity::Info,
-                "Struct '" + scope_name + "' uses types from the config registry",
-                filename, /*line=*/0, scope_name));
+            diagnostics.warnings.push_back(
+                detail::makeDiag(core::diag::REGISTRY_OVERRIDE_USED,
+                                 core::Severity::Info,
+                                 "Struct '" + scope_name + "' uses types from the config registry",
+                                 filename,
+                                 /*line=*/0,
+                                 scope_name));
         }
 
         return result;
     }
 
 private:
-    std::optional<ResolvedField> resolveOne(const ParsedField&  f,
-                                             const std::string&  scope_name,
-                                             const std::string&  filename,
-                                             core::AnalysisResult& diags,
-                                             std::size_t         order_index) const
+    std::optional<ResolvedField> resolveOne(const ParsedField& f,
+                                            const std::string& scope_name,
+                                            const std::string& filename,
+                                            core::AnalysisResult& diags,
+                                            std::size_t order_index) const
     {
         // Bitfield is handled upstream (Stage 3 marks struct, doesn't emit
         // bitfield fields). If somehow it slips through, skip.
-        if (f.is_bitfield) return std::nullopt;
+        if (f.is_bitfield)
+            return std::nullopt;
 
         // Layer 4 (priority over primitives only for non-pointer fields): inline
         // annotation override — applies to the immediately following line.
@@ -279,13 +298,13 @@ private:
         if (annot_it != annotations_by_field_line_.end())
         {
             ResolvedField rf;
-            rf.info.name            = f.name;
-            rf.info.type            = PrimitiveType::CUSTOM_TYPE;
-            rf.info.type_info.size  = annot_it->second.size;
+            rf.info.name = f.name;
+            rf.info.type = PrimitiveType::CUSTOM_TYPE;
+            rf.info.type_info.size = annot_it->second.size;
             rf.info.type_info.alignment = annot_it->second.alignment;
-            rf.info.original_index  = order_index;
-            rf.kind                 = ResolutionKind::CustomAnnotated;
-            rf.source_line          = f.source_line;
+            rf.info.original_index = order_index;
+            rf.kind = ResolutionKind::CustomAnnotated;
+            rf.source_line = f.source_line;
             return rf;
         }
 
@@ -294,14 +313,12 @@ private:
         {
             const TypeInfo ti = getTypeInfo(PrimitiveType::POINTER, platform_);
             ResolvedField rf;
-            rf.info.name           = f.name;
-            rf.info.type           = PrimitiveType::POINTER;
-            rf.info.type_info      = applyArrayDims(ti, f.array_dims);
+            rf.info.name = f.name;
+            rf.info.type = PrimitiveType::POINTER;
+            rf.info.type_info = applyArrayDims(ti, f.array_dims);
             rf.info.original_index = order_index;
-            rf.kind                = f.array_dims.empty()
-                                     ? ResolutionKind::Pointer
-                                     : ResolutionKind::Array;
-            rf.source_line         = f.source_line;
+            rf.kind = f.array_dims.empty() ? ResolutionKind::Pointer : ResolutionKind::Array;
+            rf.source_line = f.source_line;
             return rf;
         }
 
@@ -311,14 +328,12 @@ private:
         {
             const TypeInfo ti = getTypeInfo(*p, platform_);
             ResolvedField rf;
-            rf.info.name           = f.name;
-            rf.info.type           = *p;
-            rf.info.type_info      = applyArrayDims(ti, f.array_dims);
+            rf.info.name = f.name;
+            rf.info.type = *p;
+            rf.info.type_info = applyArrayDims(ti, f.array_dims);
             rf.info.original_index = order_index;
-            rf.kind                = f.array_dims.empty()
-                                     ? ResolutionKind::Primitive
-                                     : ResolutionKind::Array;
-            rf.source_line         = f.source_line;
+            rf.kind = f.array_dims.empty() ? ResolutionKind::Primitive : ResolutionKind::Array;
+            rf.source_line = f.source_line;
             return rf;
         }
 
@@ -331,14 +346,12 @@ private:
             {
                 const TypeInfo ti = getTypeInfo(td->second, platform_);
                 ResolvedField rf;
-                rf.info.name           = f.name;
-                rf.info.type           = td->second;
-                rf.info.type_info      = applyArrayDims(ti, f.array_dims);
+                rf.info.name = f.name;
+                rf.info.type = td->second;
+                rf.info.type_info = applyArrayDims(ti, f.array_dims);
                 rf.info.original_index = order_index;
-                rf.kind                = f.array_dims.empty()
-                                         ? ResolutionKind::Primitive
-                                         : ResolutionKind::Array;
-                rf.source_line         = f.source_line;
+                rf.kind = f.array_dims.empty() ? ResolutionKind::Primitive : ResolutionKind::Array;
+                rf.source_line = f.source_line;
                 return rf;
             }
         }
@@ -347,12 +360,12 @@ private:
         if (auto st = tryStdlib(combined))
         {
             ResolvedField rf;
-            rf.info.name           = f.name;
-            rf.info.type           = PrimitiveType::CUSTOM_TYPE;
-            rf.info.type_info      = applyArrayDims({st->size, st->alignment}, f.array_dims);
+            rf.info.name = f.name;
+            rf.info.type = PrimitiveType::CUSTOM_TYPE;
+            rf.info.type_info = applyArrayDims({ st->size, st->alignment }, f.array_dims);
             rf.info.original_index = order_index;
-            rf.kind                = ResolutionKind::CustomStdlib;
-            rf.source_line         = f.source_line;
+            rf.kind = ResolutionKind::CustomStdlib;
+            rf.source_line = f.source_line;
             return rf;
         }
 
@@ -360,12 +373,12 @@ private:
         if (auto cc = cascade_.find(combined))
         {
             ResolvedField rf;
-            rf.info.name           = f.name;
-            rf.info.type           = PrimitiveType::CUSTOM_TYPE;
-            rf.info.type_info      = applyArrayDims({cc->first, cc->second}, f.array_dims);
+            rf.info.name = f.name;
+            rf.info.type = PrimitiveType::CUSTOM_TYPE;
+            rf.info.type_info = applyArrayDims({ cc->first, cc->second }, f.array_dims);
             rf.info.original_index = order_index;
-            rf.kind                = ResolutionKind::CustomCascade;
-            rf.source_line         = f.source_line;
+            rf.kind = ResolutionKind::CustomCascade;
+            rf.source_line = f.source_line;
             return rf;
         }
 
@@ -374,21 +387,25 @@ private:
         if (reg != registry_.end())
         {
             ResolvedField rf;
-            rf.info.name           = f.name;
-            rf.info.type           = PrimitiveType::CUSTOM_TYPE;
-            rf.info.type_info      = applyArrayDims({reg->second.size, reg->second.align},
-                                                    f.array_dims);
+            rf.info.name = f.name;
+            rf.info.type = PrimitiveType::CUSTOM_TYPE;
+            rf.info.type_info =
+                applyArrayDims({ reg->second.size, reg->second.align }, f.array_dims);
             rf.info.original_index = order_index;
-            rf.kind                = ResolutionKind::CustomRegistry;
-            rf.source_line         = f.source_line;
+            rf.kind = ResolutionKind::CustomRegistry;
+            rf.source_line = f.source_line;
             return rf;
         }
 
         // Layer 8: unknown type — emit warning + skip.
         diags.warnings.push_back(detail::makeDiag(
-            core::diag::UNKNOWN_TYPE, core::Severity::Warning,
+            core::diag::UNKNOWN_TYPE,
+            core::Severity::Warning,
             "Type '" + combined + "' could not be resolved; field '" + f.name + "' skipped",
-            filename, f.source_line, scope_name, f.name));
+            filename,
+            f.source_line,
+            scope_name,
+            f.name));
         return std::nullopt;
     }
 
@@ -397,7 +414,8 @@ private:
         std::vector<std::string> out;
         for (const auto& t : toks)
         {
-            if (t == "const" || t == "volatile" || t == "mutable") continue;
+            if (t == "const" || t == "volatile" || t == "mutable")
+                continue;
             out.push_back(t);
         }
         return out;
@@ -427,12 +445,12 @@ private:
         return std::nullopt;
     }
 
-    TargetPlatform                                          platform_;
-    core::StdlibImpl                                        stdlib_impl_;
-    const std::map<std::string, PrimitiveType>&             typedefs_;
-    const std::map<std::string, core::ConfigTypeEntry>&     registry_;
-    const CascadeLookup&                                    cascade_;
-    std::map<std::size_t, Annotation>                       annotations_by_field_line_;
+    TargetPlatform platform_;
+    core::StdlibImpl stdlib_impl_;
+    const std::map<std::string, PrimitiveType>& typedefs_;
+    const std::map<std::string, core::ConfigTypeEntry>& registry_;
+    const CascadeLookup& cascade_;
+    std::map<std::size_t, Annotation> annotations_by_field_line_;
 };
 
 } // namespace core::parser

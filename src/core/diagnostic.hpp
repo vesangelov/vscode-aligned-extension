@@ -14,15 +14,15 @@ namespace core
 // <windows.h>). See ADR-0009 portability notes.
 enum class Severity : std::uint8_t
 {
-    Info    = 0,
+    Info = 0,
     Warning = 1,
-    Error   = 2
+    Error = 2
 };
 
 struct SourceLocation
 {
     std::string file;
-    std::size_t line   = 0;
+    std::size_t line = 0;
     std::size_t column = 0;
 };
 
@@ -30,10 +30,10 @@ struct SourceLocation
 // callers in core append these to AnalysisResult / OptimizationResult.
 struct Diagnostic
 {
-    std::string                code;        // stable, machine-readable (ADR-0003)
-    Severity                   severity = Severity::Warning;
-    std::string                message;     // human-readable, English (ADR-0009)
-    SourceLocation             location;
+    std::string code; // stable, machine-readable (ADR-0003)
+    Severity severity = Severity::Warning;
+    std::string message; // human-readable, English (ADR-0009)
+    SourceLocation location;
     std::optional<std::string> struct_name;
     std::optional<std::string> field_name;
 };
@@ -43,35 +43,35 @@ struct Diagnostic
 namespace diag
 {
 // Errors
-inline constexpr std::string_view PARSE_ERROR        = "PARSE_ERROR";
-inline constexpr std::string_view IO_ERROR           = "IO_ERROR";
-inline constexpr std::string_view INTERNAL_ERROR     = "INTERNAL_ERROR";
+inline constexpr std::string_view PARSE_ERROR = "PARSE_ERROR";
+inline constexpr std::string_view IO_ERROR = "IO_ERROR";
+inline constexpr std::string_view INTERNAL_ERROR = "INTERNAL_ERROR";
 inline constexpr std::string_view LIBCLANG_NOT_FOUND = "LIBCLANG_NOT_FOUND";
-inline constexpr std::string_view TIMEOUT            = "TIMEOUT";
+inline constexpr std::string_view TIMEOUT = "TIMEOUT";
 
 // Warnings
-inline constexpr std::string_view UNKNOWN_TYPE                = "UNKNOWN_TYPE";
-inline constexpr std::string_view UNSUPPORTED_FEATURE         = "UNSUPPORTED_FEATURE";
-inline constexpr std::string_view BITFIELD_DETECTED           = "BITFIELD_DETECTED";
-inline constexpr std::string_view INHERITANCE_IGNORED         = "INHERITANCE_IGNORED";
-inline constexpr std::string_view VIRTUAL_METHOD_DETECTED     = "VIRTUAL_METHOD_DETECTED";
-inline constexpr std::string_view STRUCT_PACKING_ENFORCED     = "STRUCT_PACKING_ENFORCED";
-inline constexpr std::string_view PRAGMA_PACK_DETECTED        = "PRAGMA_PACK_DETECTED";
-inline constexpr std::string_view PACKED_ATTRIBUTE_DETECTED   = "PACKED_ATTRIBUTE_DETECTED";
-inline constexpr std::string_view TEMPLATE_INSTANCE_REQUIRED  = "TEMPLATE_INSTANCE_REQUIRED";
-inline constexpr std::string_view STDLIB_HEURISTIC            = "STDLIB_HEURISTIC";
-inline constexpr std::string_view EMPTY_STRUCT                = "EMPTY_STRUCT";
-inline constexpr std::string_view ANONYMOUS_STRUCT            = "ANONYMOUS_STRUCT";
-inline constexpr std::string_view MULTIPLE_DECL_ON_LINE       = "MULTIPLE_DECL_ON_LINE";
-inline constexpr std::string_view COMPILE_DB_MISSING          = "COMPILE_DB_MISSING";
-inline constexpr std::string_view ANNOTATION_PARSE_ERROR      = "ANNOTATION_PARSE_ERROR";
+inline constexpr std::string_view UNKNOWN_TYPE = "UNKNOWN_TYPE";
+inline constexpr std::string_view UNSUPPORTED_FEATURE = "UNSUPPORTED_FEATURE";
+inline constexpr std::string_view BITFIELD_DETECTED = "BITFIELD_DETECTED";
+inline constexpr std::string_view INHERITANCE_IGNORED = "INHERITANCE_IGNORED";
+inline constexpr std::string_view VIRTUAL_METHOD_DETECTED = "VIRTUAL_METHOD_DETECTED";
+inline constexpr std::string_view STRUCT_PACKING_ENFORCED = "STRUCT_PACKING_ENFORCED";
+inline constexpr std::string_view PRAGMA_PACK_DETECTED = "PRAGMA_PACK_DETECTED";
+inline constexpr std::string_view PACKED_ATTRIBUTE_DETECTED = "PACKED_ATTRIBUTE_DETECTED";
+inline constexpr std::string_view TEMPLATE_INSTANCE_REQUIRED = "TEMPLATE_INSTANCE_REQUIRED";
+inline constexpr std::string_view STDLIB_HEURISTIC = "STDLIB_HEURISTIC";
+inline constexpr std::string_view EMPTY_STRUCT = "EMPTY_STRUCT";
+inline constexpr std::string_view ANONYMOUS_STRUCT = "ANONYMOUS_STRUCT";
+inline constexpr std::string_view MULTIPLE_DECL_ON_LINE = "MULTIPLE_DECL_ON_LINE";
+inline constexpr std::string_view COMPILE_DB_MISSING = "COMPILE_DB_MISSING";
+inline constexpr std::string_view ANNOTATION_PARSE_ERROR = "ANNOTATION_PARSE_ERROR";
 
 // Info
 inline constexpr std::string_view ANNOTATION_OVERRIDE_USED = "ANNOTATION_OVERRIDE_USED";
-inline constexpr std::string_view REGISTRY_OVERRIDE_USED   = "REGISTRY_OVERRIDE_USED";
-inline constexpr std::string_view IN_FILE_CASCADE_USED     = "IN_FILE_CASCADE_USED";
-inline constexpr std::string_view STATIC_FIELD_SKIPPED     = "STATIC_FIELD_SKIPPED";
-inline constexpr std::string_view METHOD_SKIPPED           = "METHOD_SKIPPED";
+inline constexpr std::string_view REGISTRY_OVERRIDE_USED = "REGISTRY_OVERRIDE_USED";
+inline constexpr std::string_view IN_FILE_CASCADE_USED = "IN_FILE_CASCADE_USED";
+inline constexpr std::string_view STATIC_FIELD_SKIPPED = "STATIC_FIELD_SKIPPED";
+inline constexpr std::string_view METHOD_SKIPPED = "METHOD_SKIPPED";
 } // namespace diag
 
 } // namespace core

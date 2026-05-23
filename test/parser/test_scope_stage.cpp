@@ -1,6 +1,6 @@
-#include <gtest/gtest.h>
-
 #include "parser/scope_stage.hpp"
+
+#include <gtest/gtest.h>
 
 namespace
 {
@@ -11,9 +11,9 @@ using core::parser::ScopeResult;
 
 struct ScopeCase
 {
-    std::string          filename = "x.hpp";
+    std::string filename = "x.hpp";
     core::AnalysisResult diags;
-    ScopeResult          result;
+    ScopeResult result;
 
     void run(std::string_view src)
     {
@@ -23,7 +23,9 @@ struct ScopeCase
 
 bool hasDiagWithCode(const std::vector<core::Diagnostic>& v, std::string_view code)
 {
-    for (const auto& d : v) if (d.code == code) return true;
+    for (const auto& d : v)
+        if (d.code == code)
+            return true;
     return false;
 }
 
@@ -79,8 +81,8 @@ TEST(ScopeStage, BodyRange_PointsAtBraces)
     //    0         11         20
     //    s         {          }
     ASSERT_EQ(c.result.scopes.size(), 1u);
-    EXPECT_EQ(c.result.scopes[0].body_start, 9u);  // position of {
-    EXPECT_EQ(c.result.scopes[0].body_end, 18u);   // position of }
+    EXPECT_EQ(c.result.scopes[0].body_start, 9u); // position of {
+    EXPECT_EQ(c.result.scopes[0].body_end, 18u);  // position of }
 }
 
 // ─── Forward declarations ────────────────────────────────────────────────────
@@ -96,9 +98,8 @@ TEST(ScopeStage, ForwardDecl_Skipped)
 TEST(ScopeStage, ForwardDecl_FollowedByDefinition_OnlyDefinitionEmitted)
 {
     ScopeCase c;
-    c.run(
-        "struct Foo;\n"
-        "struct Foo { int x; };\n");
+    c.run("struct Foo;\n"
+          "struct Foo { int x; };\n");
     ASSERT_EQ(c.result.scopes.size(), 1u);
     EXPECT_EQ(c.result.scopes[0].name, "Foo");
     EXPECT_EQ(c.result.scopes[0].source_line, 2u);
@@ -109,10 +110,9 @@ TEST(ScopeStage, ForwardDecl_FollowedByDefinition_OnlyDefinitionEmitted)
 TEST(ScopeStage, MultipleStructs_AllDiscoveredInOrder)
 {
     ScopeCase c;
-    c.run(
-        "struct A {};\n"
-        "struct B {};\n"
-        "struct C {};\n");
+    c.run("struct A {};\n"
+          "struct B {};\n"
+          "struct C {};\n");
     ASSERT_EQ(c.result.scopes.size(), 3u);
     EXPECT_EQ(c.result.scopes[0].name, "A");
     EXPECT_EQ(c.result.scopes[1].name, "B");
@@ -230,9 +230,8 @@ TEST(ScopeStage, MultipleBases_DetectedAsInheritance)
 TEST(ScopeStage, PragmaPack_Detected)
 {
     ScopeCase c;
-    c.run(
-        "#pragma pack(1)\n"
-        "struct P { int x; };\n");
+    c.run("#pragma pack(1)\n"
+          "struct P { int x; };\n");
     ASSERT_EQ(c.result.scopes.size(), 1u);
     EXPECT_TRUE(c.result.scopes[0].is_pragma_packed);
     EXPECT_TRUE(hasDiagWithCode(c.diags.warnings, "PRAGMA_PACK_DETECTED"));
@@ -241,11 +240,10 @@ TEST(ScopeStage, PragmaPack_Detected)
 TEST(ScopeStage, PragmaPack_Pop_Resets)
 {
     ScopeCase c;
-    c.run(
-        "#pragma pack(1)\n"
-        "struct A { int x; };\n"
-        "#pragma pack(pop)\n"
-        "struct B { int x; };\n");
+    c.run("#pragma pack(1)\n"
+          "struct A { int x; };\n"
+          "#pragma pack(pop)\n"
+          "struct B { int x; };\n");
     ASSERT_EQ(c.result.scopes.size(), 2u);
     EXPECT_TRUE(c.result.scopes[0].is_pragma_packed);
     EXPECT_FALSE(c.result.scopes[1].is_pragma_packed);
@@ -254,11 +252,10 @@ TEST(ScopeStage, PragmaPack_Pop_Resets)
 TEST(ScopeStage, PragmaPack_EmptyParens_Resets)
 {
     ScopeCase c;
-    c.run(
-        "#pragma pack(1)\n"
-        "struct A { int x; };\n"
-        "#pragma pack()\n"
-        "struct B { int x; };\n");
+    c.run("#pragma pack(1)\n"
+          "struct A { int x; };\n"
+          "#pragma pack()\n"
+          "struct B { int x; };\n");
     ASSERT_EQ(c.result.scopes.size(), 2u);
     EXPECT_TRUE(c.result.scopes[0].is_pragma_packed);
     EXPECT_FALSE(c.result.scopes[1].is_pragma_packed);
@@ -312,13 +309,12 @@ TEST(ScopeStage, NonPackedAttribute_NotMistaken)
 TEST(ScopeStage, PreprocessorInsideBody_Tainted)
 {
     ScopeCase c;
-    c.run(
-        "struct S {\n"
-        "    int a;\n"
-        "#ifdef DEBUG\n"
-        "    int b;\n"
-        "#endif\n"
-        "};\n");
+    c.run("struct S {\n"
+          "    int a;\n"
+          "#ifdef DEBUG\n"
+          "    int b;\n"
+          "#endif\n"
+          "};\n");
     ASSERT_EQ(c.result.scopes.size(), 1u);
     EXPECT_TRUE(c.result.scopes[0].has_preprocessor_in_body);
 }
@@ -412,9 +408,8 @@ TEST(ScopeStage, UsingDeclaration_Skipped)
 TEST(ScopeStage, TemplateClass_Skipped)
 {
     ScopeCase c;
-    c.run(
-        "template<typename T> struct Container { T value; };\n"
-        "struct Plain { int x; };\n");
+    c.run("template<typename T> struct Container { T value; };\n"
+          "struct Plain { int x; };\n");
     ASSERT_EQ(c.result.scopes.size(), 1u);
     EXPECT_EQ(c.result.scopes[0].name, "Plain");
 }
@@ -424,9 +419,8 @@ TEST(ScopeStage, TemplateClass_Skipped)
 TEST(ScopeStage, FunctionBody_DoesNotProduceScopes)
 {
     ScopeCase c;
-    c.run(
-        "int add(int a, int b) { return a + b; }\n"
-        "struct Real { int x; };\n");
+    c.run("int add(int a, int b) { return a + b; }\n"
+          "struct Real { int x; };\n");
     ASSERT_EQ(c.result.scopes.size(), 1u);
     EXPECT_EQ(c.result.scopes[0].name, "Real");
 }
@@ -444,20 +438,19 @@ TEST(ScopeStage, ExternC_BlockTransparent)
 TEST(ScopeStage, ComplexInput_AllArtefactsPresent)
 {
     ScopeCase c;
-    c.run(
-        "namespace trading {\n"
-        "    typedef uint64_t OrderId;\n"
-        "    using Price = double;\n"
-        "    struct Position {\n"
-        "        int    id;\n"
-        "        double weight;\n"
-        "    };\n"
-        "    struct Order {\n"
-        "        OrderId  id;\n"
-        "        Price    px;\n"
-        "        Position pos;\n"
-        "    };\n"
-        "}\n");
+    c.run("namespace trading {\n"
+          "    typedef uint64_t OrderId;\n"
+          "    using Price = double;\n"
+          "    struct Position {\n"
+          "        int    id;\n"
+          "        double weight;\n"
+          "    };\n"
+          "    struct Order {\n"
+          "        OrderId  id;\n"
+          "        Price    px;\n"
+          "        Position pos;\n"
+          "    };\n"
+          "}\n");
     ASSERT_EQ(c.result.scopes.size(), 2u);
     EXPECT_EQ(c.result.scopes[0].qualified_name, "trading::Position");
     EXPECT_EQ(c.result.scopes[1].qualified_name, "trading::Order");

@@ -127,7 +127,25 @@ function formatStructHover(s: StructAnalysis): vscode.MarkdownString
     }
     else if (s.is_already_optimal)
     {
-        md.appendMarkdown('\n✅ Already optimal.\n');
+        if (s.original.total_padding > 0)
+        {
+            // Bytes-saved == 0 means no reorder reduces total size, but the
+            // user can still see padding — explain that it's unavoidable
+            // for this set of fields (size constrained by max alignment).
+            md.appendMarkdown(
+                `\n✅ **Alignment-optimal** — ${s.original.total_padding} byte`
+                + (s.original.total_padding === 1 ? '' : 's')
+                + ` of unavoidable padding `
+                + `(${s.original.useful_data_size}B useful data → must round up `
+                + `to ${s.original.total_size}B for align ${s.original.total_alignment}).\n\n`
+                + `Reorder may consolidate internal padding to trailing position, `
+                + `but cannot reduce total size.\n`
+            );
+        }
+        else
+        {
+            md.appendMarkdown('\n✅ **Perfectly packed** — no padding.\n');
+        }
     }
     else if (!s.optimized)
     {

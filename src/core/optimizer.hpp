@@ -1,19 +1,19 @@
 #pragma once
 
+#include "core/diagnostic.hpp"
+#include "core/layout_engine.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <vector>
 
-#include "core/diagnostic.hpp"
-#include "core/layout_engine.hpp"
-
 struct OptimizationResult
 {
-    StructLayout            original;             // layout in the original order
-    StructLayout            optimized;            // layout in the optimal order
-    std::vector<FieldInfo>  optimized_fields;     // fields in the new order
-    std::size_t             bytes_saved;          // bytes saved
-    bool                    is_already_optimal;   // true if no improvement is possible
+    StructLayout original;                   // layout in the original order
+    StructLayout optimized;                  // layout in the optimal order
+    std::vector<FieldInfo> optimized_fields; // fields in the new order
+    std::size_t bytes_saved;                 // bytes saved
+    bool is_already_optimal;                 // true if no improvement is possible
 
     // Errors-as-data (ADR-0007). For pure layout math both stay empty; parser
     // and resolver upstream populate them when the input has user-driven issues.
@@ -36,8 +36,10 @@ inline OptimizationResult optimizeLayout(const std::string& struct_name,
     // 3. Sort by alignment desc, then size desc. Stable sort preserves the
     //    original order for equally-aligned/sized fields, which keeps the
     //    diff minimal and the suggested reorder predictable.
-    std::stable_sort(result.optimized_fields.begin(), result.optimized_fields.end(),
-                     [](const FieldInfo& a, const FieldInfo& b) {
+    std::stable_sort(result.optimized_fields.begin(),
+                     result.optimized_fields.end(),
+                     [](const FieldInfo& a, const FieldInfo& b)
+                     {
                          if (a.type_info.alignment != b.type_info.alignment)
                              return a.type_info.alignment > b.type_info.alignment;
                          return a.type_info.size > b.type_info.size;

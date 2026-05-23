@@ -1,5 +1,11 @@
 #pragma once
 
+#include "core/analysis_result.hpp"
+#include "core/diagnostic.hpp"
+#include "core/types.hpp"
+
+#include "parser/tokenizer.hpp"
+
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
@@ -8,11 +14,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include "core/analysis_result.hpp"
-#include "core/diagnostic.hpp"
-#include "core/types.hpp"
-#include "parser/tokenizer.hpp"
 
 // Stage 2 of the lightweight parser — scope discovery + typedef pre-pass.
 // Spec: ADR-0010 §"Stage 2: Scope discovery — rules".
@@ -34,103 +35,105 @@ struct ScopeInfo
         Union
     };
 
-    std::string name;             // empty if anonymous
-    std::string qualified_name;   // "ns::Outer::Inner" form (empty if anonymous)
-    Kind        kind                     = Kind::Struct;
-    bool        is_anonymous             = false;
-    bool        has_inheritance          = false;
-    bool        is_pragma_packed         = false;
-    bool        is_attribute_packed      = false;
-    bool        has_preprocessor_in_body = false;
+    std::string name;           // empty if anonymous
+    std::string qualified_name; // "ns::Outer::Inner" form (empty if anonymous)
+    Kind kind = Kind::Struct;
+    bool is_anonymous = false;
+    bool has_inheritance = false;
+    bool is_pragma_packed = false;
+    bool is_attribute_packed = false;
+    bool has_preprocessor_in_body = false;
 
-    std::size_t source_line = 0;  // 1-based line of opening keyword
-    std::size_t body_start  = 0;  // byte offset of `{`
-    std::size_t body_end    = 0;  // byte offset of matching `}`
+    std::size_t source_line = 0; // 1-based line of opening keyword
+    std::size_t body_start = 0;  // byte offset of `{`
+    std::size_t body_end = 0;    // byte offset of matching `}`
 
-    int parent_index = -1;        // index in scopes[] of enclosing class scope
+    int parent_index = -1; // index in scopes[] of enclosing class scope
 };
 
 struct UnresolvableTypedef
 {
     std::string name;
-    std::string source_text;  // joined type tokens — for diagnostic context
+    std::string source_text; // joined type tokens — for diagnostic context
 };
 
 struct ScopeResult
 {
-    std::vector<ScopeInfo>                scopes;
-    std::map<std::string, PrimitiveType>  typedefs;
-    std::vector<UnresolvableTypedef>      unresolvable_typedefs;
+    std::vector<ScopeInfo> scopes;
+    std::map<std::string, PrimitiveType> typedefs;
+    std::vector<UnresolvableTypedef> unresolvable_typedefs;
 };
 
 namespace detail
 {
 
-inline std::optional<PrimitiveType> recognizePrimitiveType(
-    const std::vector<std::string>& toks)
+inline std::optional<PrimitiveType> recognizePrimitiveType(const std::vector<std::string>& toks)
 {
-    if (toks.empty()) return std::nullopt;
+    if (toks.empty())
+        return std::nullopt;
 
     std::string combined;
     for (std::size_t k = 0; k < toks.size(); ++k)
     {
-        if (k > 0) combined += ' ';
+        if (k > 0)
+            combined += ' ';
         combined += toks[k];
     }
 
     static const std::map<std::string, PrimitiveType> table = {
-        {"bool",                PrimitiveType::BOOL},
-        {"char",                PrimitiveType::CHAR},
-        {"signed char",         PrimitiveType::CHAR},
-        {"unsigned char",       PrimitiveType::UCHAR},
-        {"short",               PrimitiveType::SHORT},
-        {"signed short",        PrimitiveType::SHORT},
-        {"short int",           PrimitiveType::SHORT},
-        {"signed short int",    PrimitiveType::SHORT},
-        {"unsigned short",      PrimitiveType::USHORT},
-        {"unsigned short int",  PrimitiveType::USHORT},
-        {"int",                 PrimitiveType::INT},
-        {"signed",              PrimitiveType::INT},
-        {"signed int",          PrimitiveType::INT},
-        {"unsigned",            PrimitiveType::UINT},
-        {"unsigned int",        PrimitiveType::UINT},
-        {"long",                PrimitiveType::LONG},
-        {"long int",            PrimitiveType::LONG},
-        {"signed long",         PrimitiveType::LONG},
-        {"signed long int",     PrimitiveType::LONG},
-        {"unsigned long",       PrimitiveType::ULONG},
-        {"unsigned long int",   PrimitiveType::ULONG},
-        {"long long",           PrimitiveType::LONGLONG},
-        {"long long int",       PrimitiveType::LONGLONG},
-        {"signed long long",    PrimitiveType::LONGLONG},
-        {"unsigned long long",  PrimitiveType::ULONGLONG},
-        {"float",               PrimitiveType::FLOAT},
-        {"double",              PrimitiveType::DOUBLE},
-        {"long double",         PrimitiveType::LONG_DOUBLE},
-        {"int8_t",              PrimitiveType::INT8},
-        {"uint8_t",             PrimitiveType::UINT8},
-        {"int16_t",             PrimitiveType::INT16},
-        {"uint16_t",            PrimitiveType::UINT16},
-        {"int32_t",             PrimitiveType::INT32},
-        {"uint32_t",            PrimitiveType::UINT32},
-        {"int64_t",             PrimitiveType::INT64},
-        {"uint64_t",            PrimitiveType::UINT64},
-        {"size_t",              PrimitiveType::SIZE_T},
-        {"ptrdiff_t",           PrimitiveType::PTRDIFF_T},
-        {"std :: size_t",       PrimitiveType::SIZE_T},
-        {"std :: ptrdiff_t",    PrimitiveType::PTRDIFF_T},
-        {"std :: int8_t",       PrimitiveType::INT8},
-        {"std :: uint8_t",      PrimitiveType::UINT8},
-        {"std :: int16_t",      PrimitiveType::INT16},
-        {"std :: uint16_t",     PrimitiveType::UINT16},
-        {"std :: int32_t",      PrimitiveType::INT32},
-        {"std :: uint32_t",     PrimitiveType::UINT32},
-        {"std :: int64_t",      PrimitiveType::INT64},
-        {"std :: uint64_t",     PrimitiveType::UINT64},
+        { "bool", PrimitiveType::BOOL },
+        { "char", PrimitiveType::CHAR },
+        { "signed char", PrimitiveType::CHAR },
+        { "unsigned char", PrimitiveType::UCHAR },
+        { "short", PrimitiveType::SHORT },
+        { "signed short", PrimitiveType::SHORT },
+        { "short int", PrimitiveType::SHORT },
+        { "signed short int", PrimitiveType::SHORT },
+        { "unsigned short", PrimitiveType::USHORT },
+        { "unsigned short int", PrimitiveType::USHORT },
+        { "int", PrimitiveType::INT },
+        { "signed", PrimitiveType::INT },
+        { "signed int", PrimitiveType::INT },
+        { "unsigned", PrimitiveType::UINT },
+        { "unsigned int", PrimitiveType::UINT },
+        { "long", PrimitiveType::LONG },
+        { "long int", PrimitiveType::LONG },
+        { "signed long", PrimitiveType::LONG },
+        { "signed long int", PrimitiveType::LONG },
+        { "unsigned long", PrimitiveType::ULONG },
+        { "unsigned long int", PrimitiveType::ULONG },
+        { "long long", PrimitiveType::LONGLONG },
+        { "long long int", PrimitiveType::LONGLONG },
+        { "signed long long", PrimitiveType::LONGLONG },
+        { "unsigned long long", PrimitiveType::ULONGLONG },
+        { "float", PrimitiveType::FLOAT },
+        { "double", PrimitiveType::DOUBLE },
+        { "long double", PrimitiveType::LONG_DOUBLE },
+        { "int8_t", PrimitiveType::INT8 },
+        { "uint8_t", PrimitiveType::UINT8 },
+        { "int16_t", PrimitiveType::INT16 },
+        { "uint16_t", PrimitiveType::UINT16 },
+        { "int32_t", PrimitiveType::INT32 },
+        { "uint32_t", PrimitiveType::UINT32 },
+        { "int64_t", PrimitiveType::INT64 },
+        { "uint64_t", PrimitiveType::UINT64 },
+        { "size_t", PrimitiveType::SIZE_T },
+        { "ptrdiff_t", PrimitiveType::PTRDIFF_T },
+        { "std :: size_t", PrimitiveType::SIZE_T },
+        { "std :: ptrdiff_t", PrimitiveType::PTRDIFF_T },
+        { "std :: int8_t", PrimitiveType::INT8 },
+        { "std :: uint8_t", PrimitiveType::UINT8 },
+        { "std :: int16_t", PrimitiveType::INT16 },
+        { "std :: uint16_t", PrimitiveType::UINT16 },
+        { "std :: int32_t", PrimitiveType::INT32 },
+        { "std :: uint32_t", PrimitiveType::UINT32 },
+        { "std :: int64_t", PrimitiveType::INT64 },
+        { "std :: uint64_t", PrimitiveType::UINT64 },
     };
 
     auto it = table.find(combined);
-    if (it != table.end()) return it->second;
+    if (it != table.end())
+        return it->second;
 
     // Try variant with `::` joined (in case tokens were ["std", "::", "int8_t"]
     // joined as "std :: int8_t" which matches above; this branch is a no-op
@@ -141,12 +144,10 @@ inline std::optional<PrimitiveType> recognizePrimitiveType(
 class Parser
 {
 public:
-    Parser(std::string_view source, const std::string& filename,
-           core::AnalysisResult& diagnostics)
-        : tokens_(tokenize(source))
-        , filename_(filename)
-        , diagnostics_(diagnostics)
-    {}
+    Parser(std::string_view source, const std::string& filename, core::AnalysisResult& diagnostics)
+        : tokens_(tokenize(source)), filename_(filename), diagnostics_(diagnostics)
+    {
+    }
 
     Parser(const Parser&) = delete;
     Parser(Parser&&) = delete;
@@ -162,25 +163,35 @@ public:
 private:
     struct BlockEntry
     {
-        enum class Kind { Namespace, Class };
-        Kind        kind;
+        enum class Kind
+        {
+            Namespace,
+            Class
+        };
+        Kind kind;
         std::string name;
-        int         scope_index = -1; // valid for Class
+        int scope_index = -1; // valid for Class
     };
 
-    const std::vector<Token>      tokens_;
-    const std::string&            filename_;
-    core::AnalysisResult&         diagnostics_;
-    ScopeResult                   result_;
-    std::size_t                   pos_ = 0;
-    std::vector<std::string>      namespace_stack_;
-    std::vector<BlockEntry>       block_stack_;
-    bool                          pragma_pack_active_ = false;
+    const std::vector<Token> tokens_;
+    const std::string& filename_;
+    core::AnalysisResult& diagnostics_;
+    ScopeResult result_;
+    std::size_t pos_ = 0;
+    std::vector<std::string> namespace_stack_;
+    std::vector<BlockEntry> block_stack_;
+    bool pragma_pack_active_ = false;
 
     // ─── Token helpers ──────────────────────────────────────────────────────
 
-    bool atEnd() const { return pos_ >= tokens_.size(); }
-    const Token& peek(std::size_t ahead = 0) const { return tokens_[pos_ + ahead]; }
+    bool atEnd() const
+    {
+        return pos_ >= tokens_.size();
+    }
+    const Token& peek(std::size_t ahead = 0) const
+    {
+        return tokens_[pos_ + ahead];
+    }
     bool peekIs(std::string_view text) const
     {
         return !atEnd() && peek().text == text;
@@ -189,20 +200,25 @@ private:
     {
         return pos_ + ahead < tokens_.size() && tokens_[pos_ + ahead].text == text;
     }
-    void advance() { ++pos_; }
+    void advance()
+    {
+        ++pos_;
+    }
 
     // ─── Diagnostic helper ─────────────────────────────────────────────────
 
-    void emitWarn(std::string_view code, std::string msg, std::size_t line,
+    void emitWarn(std::string_view code,
+                  std::string msg,
+                  std::size_t line,
                   std::optional<std::string> struct_name = std::nullopt)
     {
         core::Diagnostic d;
-        d.code            = std::string(code);
-        d.severity        = core::Severity::Warning;
-        d.message         = std::move(msg);
-        d.location.file   = filename_;
-        d.location.line   = line;
-        d.struct_name     = std::move(struct_name);
+        d.code = std::string(code);
+        d.severity = core::Severity::Warning;
+        d.message = std::move(msg);
+        d.location.file = filename_;
+        d.location.line = line;
+        d.struct_name = std::move(struct_name);
         diagnostics_.warnings.push_back(std::move(d));
     }
 
@@ -216,8 +232,8 @@ private:
         {
             if (it->kind == BlockEntry::Kind::Class)
             {
-                parent_qual = result_.scopes[static_cast<std::size_t>(
-                    it->scope_index)].qualified_name;
+                parent_qual =
+                    result_.scopes[static_cast<std::size_t>(it->scope_index)].qualified_name;
                 break;
             }
         }
@@ -226,12 +242,15 @@ private:
         {
             for (const auto& ns : namespace_stack_)
             {
-                if (ns.empty()) continue;
-                if (!parent_qual.empty()) parent_qual += "::";
+                if (ns.empty())
+                    continue;
+                if (!parent_qual.empty())
+                    parent_qual += "::";
                 parent_qual += ns;
             }
         }
-        if (parent_qual.empty()) return name;
+        if (parent_qual.empty())
+            return name;
         return parent_qual + "::" + name;
     }
 
@@ -252,8 +271,10 @@ private:
         int depth = 1;
         while (!atEnd() && depth > 0)
         {
-            if (peek().text == "{") ++depth;
-            else if (peek().text == "}") --depth;
+            if (peek().text == "{")
+                ++depth;
+            else if (peek().text == "}")
+                --depth;
             advance();
         }
     }
@@ -263,9 +284,18 @@ private:
         while (!atEnd())
         {
             const auto t = peek().text;
-            if (t == ";") { advance(); return; }
-            if (t == "{") { skipBalancedBlock(); continue; }
-            if (t == "}") return;
+            if (t == ";")
+            {
+                advance();
+                return;
+            }
+            if (t == "{")
+            {
+                skipBalancedBlock();
+                continue;
+            }
+            if (t == "}")
+                return;
             advance();
         }
     }
@@ -291,12 +321,17 @@ private:
         int depth = 1;
         while (!atEnd() && depth > 0)
         {
-            if (peek().text == "[[") ++depth;
-            else if (peek().text == "]]") --depth;
-            else if (peek().is_id && peek().text == "packed") is_packed = true;
-            if (depth > 0) advance();
+            if (peek().text == "[[")
+                ++depth;
+            else if (peek().text == "]]")
+                --depth;
+            else if (peek().is_id && peek().text == "packed")
+                is_packed = true;
+            if (depth > 0)
+                advance();
         }
-        if (!atEnd() && peek().text == "]]") advance();
+        if (!atEnd() && peek().text == "]]")
+            advance();
         return is_packed;
     }
 
@@ -304,18 +339,24 @@ private:
     {
         // peek().text == "__attribute__"
         advance();
-        if (atEnd() || peek().text != "(") return false;
+        if (atEnd() || peek().text != "(")
+            return false;
         advance();
         bool is_packed = false;
         int depth = 1;
         while (!atEnd() && depth > 0)
         {
-            if (peek().text == "(") ++depth;
-            else if (peek().text == ")") --depth;
-            else if (peek().is_id && peek().text == "packed") is_packed = true;
-            if (depth > 0) advance();
+            if (peek().text == "(")
+                ++depth;
+            else if (peek().text == ")")
+                --depth;
+            else if (peek().is_id && peek().text == "packed")
+                is_packed = true;
+            if (depth > 0)
+                advance();
         }
-        if (!atEnd() && peek().text == ")") advance();
+        if (!atEnd() && peek().text == ")")
+            advance();
         return is_packed;
     }
 
@@ -324,10 +365,12 @@ private:
     void handlePragmaPack()
     {
         // We've consumed `#`, `pragma`, `pack`. Now `(...)` follows.
-        if (atEnd() || peek().text != "(") return;
+        if (atEnd() || peek().text != "(")
+            return;
         advance();
 
-        if (atEnd()) return;
+        if (atEnd())
+            return;
 
         if (peek().text == ")")
         {
@@ -339,14 +382,18 @@ private:
         if (peek().is_id && peek().text == "pop")
         {
             pragma_pack_active_ = false;
-            while (!atEnd() && peek().text != ")") advance();
-            if (!atEnd()) advance();
+            while (!atEnd() && peek().text != ")")
+                advance();
+            if (!atEnd())
+                advance();
             return;
         }
         // pack(N), pack(push, N), or anything else → activate
         pragma_pack_active_ = true;
-        while (!atEnd() && peek().text != ")") advance();
-        if (!atEnd()) advance();
+        while (!atEnd() && peek().text != ")")
+            advance();
+        if (!atEnd())
+            advance();
     }
 
     // ─── Preprocessor dispatcher ───────────────────────────────────────────
@@ -365,13 +412,15 @@ private:
                 advance();
                 handlePragmaPack();
                 // Skip rest of line in case of trailing tokens
-                while (!atEnd() && peek().line == this_line) advance();
+                while (!atEnd() && peek().line == this_line)
+                    advance();
                 return;
             }
         }
 
         // Default — consume to end of line
-        while (!atEnd() && peek().line == this_line) advance();
+        while (!atEnd() && peek().line == this_line)
+            advance();
     }
 
     // ─── Typedef/using parsing ─────────────────────────────────────────────
@@ -384,8 +433,7 @@ private:
         while (!atEnd() && peek().text != ";" && peek().text != "{")
         {
             // The last identifier-before-`;` is the alias name.
-            if (peek().is_id && pos_ + 1 < tokens_.size()
-                && tokens_[pos_ + 1].text == ";")
+            if (peek().is_id && pos_ + 1 < tokens_.size() && tokens_[pos_ + 1].text == ";")
             {
                 std::string alias_name(peek().text);
                 advance(); // consume name
@@ -400,19 +448,21 @@ private:
                     std::string joined;
                     for (std::size_t k = 0; k < type_tokens.size(); ++k)
                     {
-                        if (k > 0) joined += ' ';
+                        if (k > 0)
+                            joined += ' ';
                         joined += type_tokens[k];
                     }
-                    result_.unresolvable_typedefs.push_back({alias_name, joined});
+                    result_.unresolvable_typedefs.push_back({ alias_name, joined });
                 }
                 return;
             }
-            type_tokens.push_back(std::string(peek().text));
+            type_tokens.emplace_back(peek().text);
             advance();
         }
 
         // Malformed or complex — skip
-        if (!atEnd() && peek().text == ";") advance();
+        if (!atEnd() && peek().text == ";")
+            advance();
     }
 
     void parseUsingDecl()
@@ -439,10 +489,11 @@ private:
                 std::vector<std::string> type_tokens;
                 while (!atEnd() && peek().text != ";")
                 {
-                    type_tokens.push_back(std::string(peek().text));
+                    type_tokens.emplace_back(peek().text);
                     advance();
                 }
-                if (!atEnd()) advance(); // consume ;
+                if (!atEnd())
+                    advance(); // consume ;
 
                 if (auto p = recognizePrimitiveType(type_tokens))
                 {
@@ -453,10 +504,11 @@ private:
                     std::string joined;
                     for (std::size_t k = 0; k < type_tokens.size(); ++k)
                     {
-                        if (k > 0) joined += ' ';
+                        if (k > 0)
+                            joined += ' ';
                         joined += type_tokens[k];
                     }
-                    result_.unresolvable_typedefs.push_back({alias_name, joined});
+                    result_.unresolvable_typedefs.push_back({ alias_name, joined });
                 }
                 return;
             }
@@ -484,19 +536,24 @@ private:
         std::string name;
         while (!atEnd() && peek().is_id)
         {
-            if (!name.empty()) name += "::";
+            if (!name.empty())
+                name += "::";
             name += std::string(peek().text);
             advance();
-            if (!atEnd() && peek().text == "::") { advance(); continue; }
+            if (!atEnd() && peek().text == "::")
+            {
+                advance();
+                continue;
+            }
             break;
         }
 
         // Skip until `{`, `;`, or `=` (alias)
-        while (!atEnd() && peek().text != "{" && peek().text != ";"
-               && peek().text != "=")
+        while (!atEnd() && peek().text != "{" && peek().text != ";" && peek().text != "=")
             advance();
 
-        if (atEnd()) return;
+        if (atEnd())
+            return;
         if (peek().text != "{")
         {
             // alias or forward decl — skip
@@ -506,11 +563,12 @@ private:
 
         advance(); // consume {
         namespace_stack_.push_back(name);
-        block_stack_.push_back({BlockEntry::Kind::Namespace, name, -1});
+        block_stack_.push_back({ BlockEntry::Kind::Namespace, name, -1 });
 
         parseTopLevel();
 
-        if (!atEnd() && peek().text == "}") advance();
+        if (!atEnd() && peek().text == "}")
+            advance();
         namespace_stack_.pop_back();
         block_stack_.pop_back();
     }
@@ -521,10 +579,9 @@ private:
     {
         // peek() is "struct"/"class"/"union"
         const std::string_view kw = peek().text;
-        const ScopeInfo::Kind kind =
-              (kw == "struct") ? ScopeInfo::Kind::Struct
-            : (kw == "class")  ? ScopeInfo::Kind::Class
-                               : ScopeInfo::Kind::Union;
+        const ScopeInfo::Kind kind = (kw == "struct")  ? ScopeInfo::Kind::Struct
+                                     : (kw == "class") ? ScopeInfo::Kind::Class
+                                                       : ScopeInfo::Kind::Union;
         const std::size_t kw_line = peek().line;
         advance();
 
@@ -534,12 +591,14 @@ private:
         {
             if (peek().text == "[[")
             {
-                if (consumeCxxAttributeAndCheckPacked()) packed_attr = true;
+                if (consumeCxxAttributeAndCheckPacked())
+                    packed_attr = true;
                 continue;
             }
             if (peek().text == "__attribute__")
             {
-                if (consumeGccAttributeAndCheckPacked()) packed_attr = true;
+                if (consumeGccAttributeAndCheckPacked())
+                    packed_attr = true;
                 continue;
             }
             break;
@@ -566,7 +625,8 @@ private:
                 advance();
         }
 
-        if (atEnd()) return;
+        if (atEnd())
+            return;
 
         if (peek().text == ";")
         {
@@ -591,8 +651,7 @@ private:
 
         if (is_anon)
         {
-            emitWarn(core::diag::ANONYMOUS_STRUCT,
-                "Anonymous struct/union skipped", kw_line);
+            emitWarn(core::diag::ANONYMOUS_STRUCT, "Anonymous struct/union skipped", kw_line);
             skipBalancedBlock_RestOfBody();
             return;
         }
@@ -600,40 +659,44 @@ private:
         if (kind == ScopeInfo::Kind::Union)
         {
             emitWarn(core::diag::UNSUPPORTED_FEATURE,
-                "Named union '" + name + "' is not modeled in v1.0",
-                kw_line, name);
+                     "Named union '" + name + "' is not modeled in v1.0",
+                     kw_line,
+                     name);
             skipBalancedBlock_RestOfBody();
             return;
         }
 
         ScopeInfo info;
-        info.kind                    = kind;
-        info.name                    = name;
-        info.qualified_name          = buildQualifiedName(name);
-        info.is_anonymous            = false;
-        info.has_inheritance         = has_inheritance;
-        info.is_pragma_packed        = pragma_pack_active_;
-        info.is_attribute_packed     = packed_attr;
-        info.source_line             = kw_line;
-        info.body_start              = body_start;
-        info.parent_index            = currentParentIndex();
+        info.kind = kind;
+        info.name = name;
+        info.qualified_name = buildQualifiedName(name);
+        info.is_anonymous = false;
+        info.has_inheritance = has_inheritance;
+        info.is_pragma_packed = pragma_pack_active_;
+        info.is_attribute_packed = packed_attr;
+        info.source_line = kw_line;
+        info.body_start = body_start;
+        info.parent_index = currentParentIndex();
 
         if (has_inheritance)
             emitWarn(core::diag::INHERITANCE_IGNORED,
-                "Base classes of '" + name + "' are not modeled in v1.0",
-                kw_line, name);
+                     "Base classes of '" + name + "' are not modeled in v1.0",
+                     kw_line,
+                     name);
         if (info.is_pragma_packed)
             emitWarn(core::diag::PRAGMA_PACK_DETECTED,
-                "Struct '" + name + "' is under #pragma pack; layout may differ from compiler",
-                kw_line, name);
+                     "Struct '" + name + "' is under #pragma pack; layout may differ from compiler",
+                     kw_line,
+                     name);
         if (info.is_attribute_packed)
             emitWarn(core::diag::PACKED_ATTRIBUTE_DETECTED,
-                "Struct '" + name + "' has packed attribute; layout may differ from compiler",
-                kw_line, name);
+                     "Struct '" + name + "' has packed attribute; layout may differ from compiler",
+                     kw_line,
+                     name);
 
         const int scope_idx = static_cast<int>(result_.scopes.size());
         result_.scopes.push_back(info);
-        block_stack_.push_back({BlockEntry::Kind::Class, name, scope_idx});
+        block_stack_.push_back({ BlockEntry::Kind::Class, name, scope_idx });
 
         parseScopeBody(scope_idx);
 
@@ -657,8 +720,10 @@ private:
         int depth = 1;
         while (!atEnd() && depth > 0)
         {
-            if (peek().text == "{") ++depth;
-            else if (peek().text == "}") --depth;
+            if (peek().text == "{")
+                ++depth;
+            else if (peek().text == "}")
+                --depth;
             advance();
         }
         // Also consume optional trailing instance + `;`
@@ -674,8 +739,8 @@ private:
             // Preprocessor directive at line start
             if (peek().at_line_start && peek().text == "#")
             {
-                result_.scopes[static_cast<std::size_t>(scope_index)]
-                    .has_preprocessor_in_body = true;
+                result_.scopes[static_cast<std::size_t>(scope_index)].has_preprocessor_in_body =
+                    true;
                 parsePreprocessor();
                 continue;
             }
@@ -782,8 +847,10 @@ private:
                     if (!atEnd() && peek().text == "\"")
                     {
                         advance();
-                        while (!atEnd() && peek().text != "\"") advance();
-                        if (!atEnd()) advance();
+                        while (!atEnd() && peek().text != "\"")
+                            advance();
+                        if (!atEnd())
+                            advance();
                     }
                     // `extern <lang> { ... }` — descend transparently so that
                     // structs inside the block are discovered at this scope's
@@ -792,7 +859,8 @@ private:
                     {
                         advance();
                         parseTopLevel();
-                        if (!atEnd() && peek().text == "}") advance();
+                        if (!atEnd() && peek().text == "}")
+                            advance();
                     }
                     pending_packed_attr = false;
                     continue;
@@ -802,12 +870,14 @@ private:
             // Attribute that might apply to the next decl
             if (peek().text == "[[")
             {
-                if (consumeCxxAttributeAndCheckPacked()) pending_packed_attr = true;
+                if (consumeCxxAttributeAndCheckPacked())
+                    pending_packed_attr = true;
                 continue;
             }
             if (peek().text == "__attribute__")
             {
-                if (consumeGccAttributeAndCheckPacked()) pending_packed_attr = true;
+                if (consumeGccAttributeAndCheckPacked())
+                    pending_packed_attr = true;
                 continue;
             }
 
@@ -830,13 +900,19 @@ private:
     {
         // peek() == "template"
         advance();
-        if (atEnd() || peek().text != "<") { skipToEndOfStatement(); return; }
+        if (atEnd() || peek().text != "<")
+        {
+            skipToEndOfStatement();
+            return;
+        }
         advance();
         int depth = 1;
         while (!atEnd() && depth > 0)
         {
-            if (peek().text == "<") ++depth;
-            else if (peek().text == ">") --depth;
+            if (peek().text == "<")
+                ++depth;
+            else if (peek().text == ">")
+                --depth;
             advance();
         }
         // Skip the templated declaration that follows

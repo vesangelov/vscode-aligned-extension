@@ -1,13 +1,13 @@
 #pragma once
 
+#include "core/analysis_result.hpp"
+#include "core/diagnostic.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
 #include <string_view>
-
-#include "core/analysis_result.hpp"
-#include "core/diagnostic.hpp"
 
 // Reporter — ADR-0003 §"Implementation rules for the Developer".
 //
@@ -31,24 +31,38 @@ inline std::string escapeJsonString(std::string_view s)
         const auto uc = static_cast<unsigned char>(ch);
         switch (ch)
         {
-            case '"':  out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\b': out += "\\b";  break;
-            case '\f': out += "\\f";  break;
-            case '\n': out += "\\n";  break;
-            case '\r': out += "\\r";  break;
-            case '\t': out += "\\t";  break;
-            default:
-                if (uc < 0x20)
-                {
-                    char buf[8];
-                    std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<int>(uc));
-                    out += buf;
-                }
-                else
-                {
-                    out += ch;
-                }
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\b':
+            out += "\\b";
+            break;
+        case '\f':
+            out += "\\f";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            if (uc < 0x20)
+            {
+                char buf[8];
+                std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<int>(uc));
+                out += buf;
+            }
+            else
+            {
+                out += ch;
+            }
         }
     }
     return out;
@@ -65,9 +79,12 @@ inline std::string severityString(Severity s)
 {
     switch (s)
     {
-        case Severity::Info:    return "info";
-        case Severity::Warning: return "warning";
-        case Severity::Error:   return "error";
+    case Severity::Info:
+        return "info";
+    case Severity::Warning:
+        return "warning";
+    case Severity::Error:
+        return "error";
     }
     return "warning";
 }
@@ -77,13 +94,16 @@ inline std::string severityString(Severity s)
 class JsonWriter
 {
 public:
-    std::string take() { return std::move(buf_); }
+    std::string take()
+    {
+        return std::move(buf_);
+    }
 
     void beginObject()
     {
         writeSeparator();
         buf_ += '{';
-        stack_.push_back({false, false});
+        stack_.push_back({ false, false });
     }
     void beginObject(std::string_view key)
     {
@@ -91,12 +111,13 @@ public:
         buf_ += '"';
         buf_ += escapeJsonString(key);
         buf_ += "\":{";
-        stack_.push_back({false, false});
+        stack_.push_back({ false, false });
     }
     void endObject()
     {
         buf_ += '}';
-        if (!stack_.empty()) stack_.pop_back();
+        if (!stack_.empty())
+            stack_.pop_back();
     }
 
     void beginArray(std::string_view key)
@@ -105,12 +126,13 @@ public:
         buf_ += '"';
         buf_ += escapeJsonString(key);
         buf_ += "\":[";
-        stack_.push_back({true, false});
+        stack_.push_back({ true, false });
     }
     void endArray()
     {
         buf_ += ']';
-        if (!stack_.empty()) stack_.pop_back();
+        if (!stack_.empty())
+            stack_.pop_back();
     }
 
     void rawKey(std::string_view key, std::string_view raw_value)
@@ -132,8 +154,10 @@ public:
     }
     void strOrNull(std::string_view key, const std::optional<std::string>& value)
     {
-        if (value.has_value()) str(key, *value);
-        else                   rawKey(key, "null");
+        if (value.has_value())
+            str(key, *value);
+        else
+            rawKey(key, "null");
     }
     void integer(std::string_view key, std::size_t value)
     {
@@ -141,8 +165,10 @@ public:
     }
     void integerOrNull(std::string_view key, const std::optional<std::size_t>& value)
     {
-        if (value.has_value()) integer(key, *value);
-        else                   rawKey(key, "null");
+        if (value.has_value())
+            integer(key, *value);
+        else
+            rawKey(key, "null");
     }
     void number(std::string_view key, double value)
     {
@@ -169,9 +195,11 @@ public:
 private:
     void writeSeparator()
     {
-        if (stack_.empty()) return;
+        if (stack_.empty())
+            return;
         auto& frame = stack_.back();
-        if (frame.has_first) buf_ += ',';
+        if (frame.has_first)
+            buf_ += ',';
         frame.has_first = true;
     }
 
@@ -180,12 +208,11 @@ private:
         bool is_array;
         bool has_first;
     };
-    std::string        buf_;
+    std::string buf_;
     std::vector<Frame> stack_;
 };
 
-inline void writeSourceLocation(JsonWriter& w, std::string_view key,
-                                 const SourceLocation& loc)
+inline void writeSourceLocation(JsonWriter& w, std::string_view key, const SourceLocation& loc)
 {
     w.beginObject(key);
     w.str("file", loc.file);
@@ -210,8 +237,7 @@ inline void writeFieldLayout(JsonWriter& w, const EmittedFieldLayout& f)
     w.endObject();
 }
 
-inline void writeLayoutObject(JsonWriter& w, std::string_view key,
-                               const EmittedLayout& layout)
+inline void writeLayoutObject(JsonWriter& w, std::string_view key, const EmittedLayout& layout)
 {
     w.beginObject(key);
     w.integer("total_size", layout.total_size);
@@ -221,7 +247,8 @@ inline void writeLayoutObject(JsonWriter& w, std::string_view key,
     w.number("padding_percentage", layout.padding_percentage);
     w.integer("trailing_padding", layout.trailing_padding);
     w.beginArray("fields");
-    for (const auto& f : layout.fields) writeFieldLayout(w, f);
+    for (const auto& f : layout.fields)
+        writeFieldLayout(w, f);
     w.endArray();
     w.endObject();
 }
@@ -295,11 +322,13 @@ inline std::string toJson(const AnalysisResult& r)
     w.endArray();
 
     w.beginArray("warnings");
-    for (const auto& d : r.warnings) detail::writeDiagnostic(w, d);
+    for (const auto& d : r.warnings)
+        detail::writeDiagnostic(w, d);
     w.endArray();
 
     w.beginArray("errors");
-    for (const auto& d : r.errors) detail::writeDiagnostic(w, d);
+    for (const auto& d : r.errors)
+        detail::writeDiagnostic(w, d);
     w.endArray();
 
     w.endObject();
@@ -340,8 +369,8 @@ inline std::string toText(const AnalysisResult& r)
         out += detail::formatDouble2(s.original.padding_percentage);
         out += "%)\n";
 
-        if (s.optimized.has_value() && !s.is_already_optimal && s.bytes_saved.has_value()
-            && *s.bytes_saved > 0)
+        if (s.optimized.has_value() && !s.is_already_optimal && s.bytes_saved.has_value() &&
+            *s.bytes_saved > 0)
         {
             out += "\n  ⚡ Suggested reorder saves ";
             out += std::to_string(*s.bytes_saved);

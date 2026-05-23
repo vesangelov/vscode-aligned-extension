@@ -1,20 +1,21 @@
 #include "parser/libclang/libclang_parser.hpp"
 
-#include <algorithm>
-#include <chrono>
-#include <cstring>
-#include <ctime>
-#include <optional>
-#include <string>
-#include <string_view>
-#include <vector>
-
-#include <clang-c/Index.h>
-
 #include "core/diagnostic.hpp"
 #include "core/layout_engine.hpp"
 #include "core/optimizer.hpp"
 #include "core/types.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <clang-c/CXCompilationDatabase.h>
+#include <clang-c/Index.h>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
 
 // Implementation notes (ADR-0004):
 //   * Two-pass: first build StructAnalysis per type, then compute optimisation
@@ -27,6 +28,8 @@
 namespace core::parser::libclang
 {
 
+namespace fs = std::filesystem;
+
 namespace
 {
 
@@ -36,11 +39,14 @@ class CxStr
 {
 public:
     explicit CxStr(CXString s) : s_(s) {}
-    CxStr(const CxStr&)            = delete;
-    CxStr(CxStr&&)                 = delete;
+    CxStr(const CxStr&) = delete;
+    CxStr(CxStr&&) = delete;
     CxStr& operator=(const CxStr&) = delete;
-    CxStr& operator=(CxStr&&)      = delete;
-    ~CxStr() { clang_disposeString(s_); }
+    CxStr& operator=(CxStr&&) = delete;
+    ~CxStr() // NOLINT(modernize-use-equals-default,hicpp-use-equals-default)
+    {
+        clang_disposeString(s_);
+    }
 
     std::string str() const
     {
@@ -52,21 +58,25 @@ private:
     CXString s_;
 };
 
-inline std::string toString(CXString s) { return CxStr(s).str(); }
+inline std::string toString(CXString s)
+{
+    return CxStr(s).str();
+}
 
 inline core::Diagnostic makeDiag(std::string_view code,
-                                 core::Severity   sev,
-                                 std::string      message,
+                                 core::Severity sev,
+                                 std::string message, // NOLINT(performance-unnecessary-value-param)
+                                                      // -- sink param, std::move'd below.
                                  const std::string& file,
-                                 std::size_t      line   = 0,
-                                 std::size_t      column = 0)
+                                 std::size_t line = 0,
+                                 std::size_t column = 0)
 {
     core::Diagnostic d;
-    d.code            = std::string(code);
-    d.severity        = sev;
-    d.message         = std::move(message);
-    d.location.file   = file;
-    d.location.line   = line;
+    d.code = std::string(code);
+    d.severity = sev;
+    d.message = std::move(message);
+    d.location.file = file;
+    d.location.line = line;
     d.location.column = column;
     return d;
 }
@@ -85,45 +95,208 @@ inline std::string isoTimestampNow()
     return std::string(buf);
 }
 
+// ─── compile_commands.json discovery + arg extraction ────────────────────────
+
+// Walk up from `start` looking for compile_commands.json in either the
+// directory itself or one of the conventional build-subdirectory names.
+// Stops at a `.git/` boundary or filesystem root. Returns the directory
+// CONTAINING compile_commands.json (libclang's API requires this form),
+// or an empty path if nothing was found.
+inline fs::path findCompileCommandsDir(const fs::path& start)
+{
+    std::error_code ec;
+    fs::path dir = start.empty() ? fs::current_path(ec) : start;
+    if (!dir.is_absolute())
+        dir = fs::absolute(dir, ec);
+
+    static constexpr const char* kSubdirs[] = {
+        "build", "build-debug", "build-release", "out", "cmake-build-debug", "cmake-build-release",
+    };
+
+    while (true)
+    {
+        if (fs::exists(dir / "compile_commands.json", ec))
+            return dir;
+        for (const char* sub : kSubdirs)
+        {
+            const fs::path candidate = dir / sub;
+            if (fs::exists(candidate / "compile_commands.json", ec))
+                return candidate;
+        }
+        if (fs::exists(dir / ".git", ec) || fs::exists(dir / ".struct-align-root", ec))
+            return {};
+        if (!dir.has_parent_path() || dir.parent_path() == dir)
+            return {};
+        dir = dir.parent_path();
+    }
+}
+
+// Resolve the directory libclang's CompilationDatabase API should be pointed
+// at, given the user's option (which may be a file or a directory or empty).
+inline fs::path resolveDbDir(const fs::path& source_file, const fs::path& user_path)
+{
+    std::error_code ec;
+    if (!user_path.empty())
+    {
+        if (fs::is_directory(user_path, ec))
+            return user_path;
+        if (fs::exists(user_path, ec))
+            return user_path.parent_path();
+        // Path doesn't exist as given — fall through to auto-discovery.
+    }
+    return findCompileCommandsDir(source_file.parent_path());
+}
+
+// Strip args that confuse clang_parseTranslationUnit2 when fed verbatim from
+// compile_commands.json (compiler binary, output flag, the input file itself).
+inline std::vector<std::string> filterCompileArgs(const std::vector<std::string>& full,
+                                                  const fs::path& source_file)
+{
+    std::vector<std::string> out;
+    out.reserve(full.size());
+    const std::string source_basename = source_file.filename().string();
+
+    // Skip the first arg (compiler binary path).
+    for (std::size_t i = 1; i < full.size(); ++i)
+    {
+        const std::string& a = full[i];
+        // Skip output flag pair.
+        if (a == "-o" && i + 1 < full.size())
+        {
+            ++i;
+            continue;
+        }
+        // Skip compile-only flag (we're parsing, not compiling).
+        if (a == "-c")
+            continue;
+        // Skip dependency-file flag pair.
+        if ((a == "-MF" || a == "-MT" || a == "-MQ") && i + 1 < full.size())
+        {
+            ++i;
+            continue;
+        }
+        if (a == "-MD" || a == "-MMD" || a == "-MP")
+            continue;
+        // Skip the input file (commonly at the end).
+        if (fs::path(a).filename().string() == source_basename)
+            continue;
+        out.push_back(a);
+    }
+    return out;
+}
+
+// Look up compile args for `source_file` via libclang's CompilationDatabase.
+// Returns the filtered arg vector on success, std::nullopt on miss.
+// `out_db_path` is filled with the location used (for diagnostics).
+inline std::optional<std::vector<std::string>> lookupCompileArgs(const fs::path& source_file,
+                                                                 const fs::path& explicit_path,
+                                                                 fs::path& out_db_path)
+{
+    const fs::path db_dir = resolveDbDir(source_file, explicit_path);
+    if (db_dir.empty())
+        return std::nullopt;
+
+    out_db_path = db_dir / "compile_commands.json";
+
+    CXCompilationDatabase_Error err = CXCompilationDatabase_NoError;
+    CXCompilationDatabase db =
+        clang_CompilationDatabase_fromDirectory(db_dir.string().c_str(), &err);
+    if (err != CXCompilationDatabase_NoError || db == nullptr)
+    {
+        if (db)
+            clang_CompilationDatabase_dispose(db);
+        return std::nullopt;
+    }
+
+    // Resolve source_file to an absolute path for the lookup key.
+    std::error_code ec;
+    fs::path abs_source = source_file;
+    if (!abs_source.is_absolute())
+        abs_source = fs::absolute(abs_source, ec);
+
+    CXCompileCommands cmds =
+        clang_CompilationDatabase_getCompileCommands(db, abs_source.string().c_str());
+    if (cmds == nullptr || clang_CompileCommands_getSize(cmds) == 0)
+    {
+        if (cmds)
+            clang_CompileCommands_dispose(cmds);
+        clang_CompilationDatabase_dispose(db);
+        return std::nullopt;
+    }
+
+    // Take the first matching command (multiple TUs for the same file are
+    // rare; if they happen we don't try to be clever about it).
+    CXCompileCommand cmd = clang_CompileCommands_getCommand(cmds, 0);
+    const unsigned n = clang_CompileCommand_getNumArgs(cmd);
+    std::vector<std::string> raw;
+    raw.reserve(n);
+    for (unsigned i = 0; i < n; ++i)
+        raw.push_back(toString(clang_CompileCommand_getArg(cmd, i)));
+
+    clang_CompileCommands_dispose(cmds);
+    clang_CompilationDatabase_dispose(db);
+
+    return filterCompileArgs(raw, source_file);
+}
+
 // ─── Mapping libclang types onto our PrimitiveType ───────────────────────────
 
 PrimitiveType mapKind(CXTypeKind kind, std::size_t size)
 {
     switch (kind)
     {
-        case CXType_Bool:        return PrimitiveType::BOOL;
-        case CXType_Char_S:
-        case CXType_SChar:       return PrimitiveType::CHAR;
-        case CXType_Char_U:
-        case CXType_UChar:       return PrimitiveType::UCHAR;
-        case CXType_Short:       return PrimitiveType::SHORT;
-        case CXType_UShort:      return PrimitiveType::USHORT;
-        case CXType_Int:         return PrimitiveType::INT;
-        case CXType_UInt:        return PrimitiveType::UINT;
-        case CXType_Long:        return PrimitiveType::LONG;
-        case CXType_ULong:       return PrimitiveType::ULONG;
-        case CXType_LongLong:    return PrimitiveType::LONGLONG;
-        case CXType_ULongLong:   return PrimitiveType::ULONGLONG;
-        case CXType_Float:       return PrimitiveType::FLOAT;
-        case CXType_Double:      return PrimitiveType::DOUBLE;
-        case CXType_LongDouble:  return PrimitiveType::LONG_DOUBLE;
-        case CXType_Pointer:
-        case CXType_LValueReference:
-        case CXType_RValueReference:
-        case CXType_BlockPointer:
-        case CXType_MemberPointer:
-            return PrimitiveType::POINTER;
+    case CXType_Bool:
+        return PrimitiveType::BOOL;
+    case CXType_Char_S:
+    case CXType_SChar:
+        return PrimitiveType::CHAR;
+    case CXType_Char_U:
+    case CXType_UChar:
+        return PrimitiveType::UCHAR;
+    case CXType_Short:
+        return PrimitiveType::SHORT;
+    case CXType_UShort:
+        return PrimitiveType::USHORT;
+    case CXType_Int:
+        return PrimitiveType::INT;
+    case CXType_UInt:
+        return PrimitiveType::UINT;
+    case CXType_Long:
+        return PrimitiveType::LONG;
+    case CXType_ULong:
+        return PrimitiveType::ULONG;
+    case CXType_LongLong:
+        return PrimitiveType::LONGLONG;
+    case CXType_ULongLong:
+        return PrimitiveType::ULONGLONG;
+    case CXType_Float:
+        return PrimitiveType::FLOAT;
+    case CXType_Double:
+        return PrimitiveType::DOUBLE;
+    case CXType_LongDouble:
+        return PrimitiveType::LONG_DOUBLE;
+    case CXType_Pointer:
+    case CXType_LValueReference:
+    case CXType_RValueReference:
+    case CXType_BlockPointer:
+    case CXType_MemberPointer:
+        return PrimitiveType::POINTER;
+    default:
+        // Best-effort: map by size for unrecognised types (enums,
+        // typedef-to-primitive, etc.).
+        switch (size)
+        {
+        case 1:
+            return PrimitiveType::CHAR;
+        case 2:
+            return PrimitiveType::SHORT;
+        case 4:
+            return PrimitiveType::INT;
+        case 8:
+            return PrimitiveType::LONGLONG;
         default:
-            // Best-effort: map by size for unrecognised types (enums,
-            // typedef-to-primitive, etc.).
-            switch (size)
-            {
-                case 1:  return PrimitiveType::CHAR;
-                case 2:  return PrimitiveType::SHORT;
-                case 4:  return PrimitiveType::INT;
-                case 8:  return PrimitiveType::LONGLONG;
-                default: return PrimitiveType::CUSTOM_TYPE;
-            }
+            return PrimitiveType::CUSTOM_TYPE;
+        }
     }
 }
 
@@ -131,78 +304,77 @@ PrimitiveType mapKind(CXTypeKind kind, std::size_t size)
 
 struct FieldData
 {
-    std::string   name;
-    std::string   type_spelling;
-    std::size_t   size;
-    std::size_t   alignment;
-    std::size_t   offset;        // in bytes
-    std::size_t   source_line;
-    bool          is_bitfield;
+    std::string name;
+    std::string type_spelling;
+    std::size_t size;
+    std::size_t alignment;
+    std::size_t offset; // in bytes
+    std::size_t source_line;
+    bool is_bitfield;
     PrimitiveType primitive_kind;
 };
 
 struct StructData
 {
-    std::string             name;
-    std::string             qualified_name;
-    std::string             kind;           // "struct" | "class" | "union"
-    std::size_t             source_line;
-    std::size_t             source_column;
-    std::size_t             total_size;
-    std::size_t             total_alignment;
-    std::vector<FieldData>  fields;
-    bool                    has_bitfield;
-    bool                    has_virtual;
-    bool                    is_polymorphic;
-    bool                    has_inheritance;
-    bool                    is_anonymous_or_union;
+    std::string name;
+    std::string qualified_name;
+    std::string kind; // "struct" | "class" | "union"
+    std::size_t source_line;
+    std::size_t source_column;
+    std::size_t total_size;
+    std::size_t total_alignment;
+    std::vector<FieldData> fields;
+    bool has_bitfield;
+    bool has_virtual;
+    bool is_polymorphic;
+    bool has_inheritance;
+    bool is_anonymous_or_union;
 };
 
 core::EmittedLayout buildLayout(const StructData& s)
 {
     core::EmittedLayout out;
-    out.total_size       = s.total_size;
-    out.total_alignment  = s.total_alignment;
+    out.total_size = s.total_size;
+    out.total_alignment = s.total_alignment;
     out.useful_data_size = 0;
     out.trailing_padding = 0;
 
     std::size_t total_padding = 0;
-    std::size_t prev_end      = 0;
+    std::size_t prev_end = 0;
 
     out.fields.reserve(s.fields.size());
     for (std::size_t i = 0; i < s.fields.size(); ++i)
     {
         const auto& f = s.fields[i];
-        const std::size_t padding_before =
-            (f.offset >= prev_end) ? (f.offset - prev_end) : 0;
-        total_padding       += padding_before;
+        const std::size_t padding_before = (f.offset >= prev_end) ? (f.offset - prev_end) : 0;
+        total_padding += padding_before;
         out.useful_data_size += f.size;
-        prev_end             = f.offset + f.size;
+        prev_end = f.offset + f.size;
 
         core::EmittedFieldLayout efl;
-        efl.name           = f.name;
-        efl.type           = f.type_spelling;
-        efl.kind           = f.is_bitfield ? "bitfield" : "primitive";
-        efl.size           = f.size;
-        efl.alignment      = f.alignment;
-        efl.offset         = f.offset;
+        efl.name = f.name;
+        efl.type = f.type_spelling;
+        efl.kind = f.is_bitfield ? "bitfield" : "primitive";
+        efl.size = f.size;
+        efl.alignment = f.alignment;
+        efl.offset = f.offset;
         efl.padding_before = padding_before;
         efl.original_index = i;
-        efl.source_line    = f.source_line;
+        efl.source_line = f.source_line;
         out.fields.push_back(std::move(efl));
     }
 
     if (s.total_size > prev_end)
     {
         out.trailing_padding = s.total_size - prev_end;
-        total_padding       += out.trailing_padding;
+        total_padding += out.trailing_padding;
     }
     out.total_padding = total_padding;
 
-    out.padding_percentage = (s.total_size > 0)
-        ? (100.0 * static_cast<double>(total_padding)
-           / static_cast<double>(s.total_size))
-        : 0.0;
+    out.padding_percentage =
+        (s.total_size > 0)
+            ? (100.0 * static_cast<double>(total_padding) / static_cast<double>(s.total_size))
+            : 0.0;
 
     return out;
 }
@@ -224,17 +396,17 @@ CXChildVisitResult fieldVisitor(CXCursor cursor, CXCursor /*parent*/, CXClientDa
     if (kind == CXCursor_FieldDecl)
     {
         const CXType ty = clang_getCursorType(cursor);
-        const long long size_or_err  = clang_Type_getSizeOf(ty);
+        const long long size_or_err = clang_Type_getSizeOf(ty);
         const long long align_or_err = clang_Type_getAlignOf(ty);
         if (size_or_err < 0 || align_or_err < 0)
             return CXChildVisit_Continue; // incomplete type — skip
 
         FieldData f;
-        f.name           = toString(clang_getCursorSpelling(cursor));
-        f.type_spelling  = toString(clang_getTypeSpelling(ty));
-        f.size           = static_cast<std::size_t>(size_or_err);
-        f.alignment      = static_cast<std::size_t>(align_or_err);
-        f.is_bitfield    = clang_Cursor_isBitField(cursor) != 0;
+        f.name = toString(clang_getCursorSpelling(cursor));
+        f.type_spelling = toString(clang_getTypeSpelling(ty));
+        f.size = static_cast<std::size_t>(size_or_err);
+        f.alignment = static_cast<std::size_t>(align_or_err);
+        f.is_bitfield = clang_Cursor_isBitField(cursor) != 0;
         f.primitive_kind = mapKind(ty.kind, f.size);
 
         // Offset comes from the PARENT (struct) declaration.
@@ -249,14 +421,14 @@ CXChildVisitResult fieldVisitor(CXCursor cursor, CXCursor /*parent*/, CXClientDa
         clang_getSpellingLocation(loc, nullptr, &line, &col, nullptr);
         f.source_line = line;
 
-        if (f.is_bitfield) sd->has_bitfield = true;
+        if (f.is_bitfield)
+            sd->has_bitfield = true;
 
         sd->fields.push_back(std::move(f));
     }
     else if (kind == CXCursor_CXXMethod)
     {
-        if (clang_CXXMethod_isVirtual(cursor) != 0
-            || clang_CXXMethod_isPureVirtual(cursor) != 0)
+        if (clang_CXXMethod_isVirtual(cursor) != 0 || clang_CXXMethod_isPureVirtual(cursor) != 0)
         {
             sd->has_virtual = true;
             sd->is_polymorphic = true;
@@ -276,40 +448,37 @@ CXChildVisitResult topLevelVisitor(CXCursor cursor, CXCursor /*parent*/, CXClien
     const CXCursorKind kind = clang_getCursorKind(cursor);
 
     // Recurse into namespaces and class scopes to find nested types.
-    if (kind == CXCursor_Namespace || kind == CXCursor_StructDecl
-        || kind == CXCursor_ClassDecl)
+    if (kind == CXCursor_Namespace || kind == CXCursor_StructDecl || kind == CXCursor_ClassDecl)
     {
         clang_visitChildren(cursor, topLevelVisitor, state);
     }
 
-    if (kind != CXCursor_StructDecl && kind != CXCursor_ClassDecl
-        && kind != CXCursor_UnionDecl)
+    if (kind != CXCursor_StructDecl && kind != CXCursor_ClassDecl && kind != CXCursor_UnionDecl)
         return CXChildVisit_Continue;
 
     if (clang_isCursorDefinition(cursor) == 0)
         return CXChildVisit_Continue; // forward decl
 
     const CXType ty = clang_getCursorType(cursor);
-    const long long size_or_err  = clang_Type_getSizeOf(ty);
+    const long long size_or_err = clang_Type_getSizeOf(ty);
     const long long align_or_err = clang_Type_getAlignOf(ty);
     if (size_or_err < 0 || align_or_err < 0)
         return CXChildVisit_Continue; // incomplete or dependent
 
     StructData sd{};
-    sd.name            = toString(clang_getCursorSpelling(cursor));
-    sd.qualified_name  = toString(clang_getCursorDisplayName(cursor));
-    sd.kind            = (kind == CXCursor_ClassDecl)  ? "class"
-                       : (kind == CXCursor_UnionDecl)  ? "union"
-                                                       : "struct";
-    sd.total_size      = static_cast<std::size_t>(size_or_err);
+    sd.name = toString(clang_getCursorSpelling(cursor));
+    sd.qualified_name = toString(clang_getCursorDisplayName(cursor));
+    sd.kind = (kind == CXCursor_ClassDecl)   ? "class"
+              : (kind == CXCursor_UnionDecl) ? "union"
+                                             : "struct";
+    sd.total_size = static_cast<std::size_t>(size_or_err);
     sd.total_alignment = static_cast<std::size_t>(align_or_err);
-    sd.is_anonymous_or_union =
-        sd.name.empty() || kind == CXCursor_UnionDecl;
+    sd.is_anonymous_or_union = sd.name.empty() || kind == CXCursor_UnionDecl;
 
     CXSourceLocation loc = clang_getCursorLocation(cursor);
     unsigned line = 0, col = 0;
     clang_getSpellingLocation(loc, nullptr, &line, &col, nullptr);
-    sd.source_line   = line;
+    sd.source_line = line;
     sd.source_column = col;
 
     clang_visitChildren(cursor, fieldVisitor, &sd);
@@ -319,16 +488,16 @@ CXChildVisitResult topLevelVisitor(CXCursor cursor, CXCursor /*parent*/, CXClien
 }
 
 void collectClangDiagnostics(CXTranslationUnit tu,
-                              const std::string& file,
-                              core::AnalysisResult& out)
+                             const std::string& file,
+                             core::AnalysisResult& out)
 {
     const unsigned n = clang_getNumDiagnostics(tu);
     for (unsigned i = 0; i < n; ++i)
     {
         CXDiagnostic diag = clang_getDiagnostic(tu, i);
         const CXDiagnosticSeverity sev = clang_getDiagnosticSeverity(diag);
-        std::string msg = toString(clang_formatDiagnostic(diag,
-            clang_defaultDiagnosticDisplayOptions()));
+        std::string msg =
+            toString(clang_formatDiagnostic(diag, clang_defaultDiagnosticDisplayOptions()));
 
         CXSourceLocation loc = clang_getDiagnosticLocation(diag);
         unsigned line = 0, col = 0;
@@ -339,31 +508,24 @@ void collectClangDiagnostics(CXTranslationUnit tu,
         if (sev == CXDiagnostic_Error || sev == CXDiagnostic_Fatal)
         {
             our_sev = core::Severity::Error;
-            out.errors.push_back(makeDiag(code, our_sev, std::move(msg),
-                                          file, line, col));
+            out.errors.push_back(makeDiag(code, our_sev, std::move(msg), file, line, col));
         }
         else if (sev == CXDiagnostic_Warning)
         {
             our_sev = core::Severity::Warning;
-            out.warnings.push_back(makeDiag(code, our_sev, std::move(msg),
-                                            file, line, col));
+            out.warnings.push_back(makeDiag(code, our_sev, std::move(msg), file, line, col));
         }
 
         clang_disposeDiagnostic(diag);
     }
 }
 
-void applyOptimisation(const StructData& sd,
-                       core::StructAnalysis& sa,
-                       const core::Config& cfg)
+void applyOptimisation(const StructData& sd, core::StructAnalysis& sa, const core::Config& cfg)
 {
-    const bool exclude =
-           sd.has_bitfield
-        || sd.has_virtual
-        || sd.is_polymorphic
-        || sd.has_inheritance
-        || sd.is_anonymous_or_union;
-    if (exclude) return;
+    const bool exclude = sd.has_bitfield || sd.has_virtual || sd.is_polymorphic ||
+                         sd.has_inheritance || sd.is_anonymous_or_union;
+    if (exclude)
+        return;
 
     // Build FieldInfo list for the layout engine (already-resolved sizes).
     std::vector<FieldInfo> fi;
@@ -372,9 +534,9 @@ void applyOptimisation(const StructData& sd,
     {
         const auto& f = sd.fields[i];
         FieldInfo info;
-        info.name           = f.name;
-        info.type           = f.primitive_kind;
-        info.type_info      = {f.size, f.alignment};
+        info.name = f.name;
+        info.type = f.primitive_kind;
+        info.type_info = { f.size, f.alignment };
         info.original_index = i;
         fi.push_back(std::move(info));
     }
@@ -395,29 +557,29 @@ void applyOptimisation(const StructData& sd,
 
     // Build optimised EmittedLayout directly from opt.optimized.
     core::EmittedLayout out;
-    out.total_size       = opt.optimized.total_size;
-    out.total_alignment  = opt.optimized.total_alignment;
-    out.total_padding    = opt.optimized.total_padding;
+    out.total_size = opt.optimized.total_size;
+    out.total_alignment = opt.optimized.total_alignment;
+    out.total_padding = opt.optimized.total_padding;
     out.useful_data_size = opt.optimized.useful_data_size;
     out.trailing_padding = opt.optimized.trailing_padding;
     out.padding_percentage = (opt.optimized.total_size > 0)
-        ? (100.0 * static_cast<double>(opt.optimized.total_padding)
-           / static_cast<double>(opt.optimized.total_size))
-        : 0.0;
+                                 ? (100.0 * static_cast<double>(opt.optimized.total_padding) /
+                                    static_cast<double>(opt.optimized.total_size))
+                                 : 0.0;
     for (const auto& f : opt.optimized.fields)
     {
         core::EmittedFieldLayout efl;
-        efl.name           = f.name;
-        efl.type           = std::string(toString(f.type));
-        efl.kind           = "primitive";
-        efl.size           = f.size;
-        efl.alignment      = f.alignment;
-        efl.offset         = f.offset;
+        efl.name = f.name;
+        efl.type = std::string(toString(f.type));
+        efl.kind = "primitive";
+        efl.size = f.size;
+        efl.alignment = f.alignment;
+        efl.offset = f.offset;
         efl.padding_before = f.padding_before;
         efl.original_index = f.original_index;
         out.fields.push_back(std::move(efl));
     }
-    sa.optimized   = std::move(out);
+    sa.optimized = std::move(out);
     sa.bytes_saved = opt.bytes_saved;
     sa.is_already_optimal = false;
 
@@ -436,26 +598,63 @@ std::string libclangVersion()
 }
 
 core::AnalysisResult parseFile(const std::filesystem::path& path,
-                               const core::Config&          config,
-                               const ParseFileOptions&      options)
+                               const core::Config& config,
+                               const ParseFileOptions& options)
 {
     core::AnalysisResult result;
     result.generator.variant = "libclang";
-    result.platform          = std::string(toString(config.platform));
-    result.input.file        = path.string();
+    result.platform = std::string(toString(config.platform));
+    result.input.file = path.string();
     result.input.analyzed_at = isoTimestampNow();
 
     // ─── libclang setup ─────────────────────────────────────────────────────
     CXIndex index = clang_createIndex(/*excludeDeclarationsFromPCH=*/0,
-                                       /*displayDiagnostics=*/0);
+                                      /*displayDiagnostics=*/0);
 
-    // Default args ensure C++20 mode (matches the project's standard).
-    std::vector<const char*> args;
-    args.reserve(options.extra_args.size() + 4);
-    args.push_back("-std=c++20");
-    args.push_back("-x");
-    args.push_back("c++");
+    // ─── compile_commands.json lookup (Phase 4.2) ───────────────────────────
+    // Args precedence: DB-provided args → user-provided extra_args → trailing
+    // defaults if DB is missing (so a `-std=c++20` fallback always applies).
+    std::vector<std::string> db_args;
+    fs::path db_path;
+    if (!options.no_compile_db)
+    {
+        if (auto found = lookupCompileArgs(path, options.compile_commands_path, db_path))
+        {
+            db_args = std::move(*found);
+        }
+        else
+        {
+            result.warnings.push_back(
+                makeDiag(core::diag::COMPILE_DB_MISSING,
+                         core::Severity::Warning,
+                         "no compile_commands.json found; using default `-std=c++20`",
+                         path.string()));
+        }
+    }
+
+    // Assemble the final arg vector. Keep storage in a std::vector<std::string>
+    // so the c_str() pointers stay valid for the libclang call.
+    std::vector<std::string> arg_storage;
+    arg_storage.reserve(db_args.size() + options.extra_args.size() + 4);
+
+    if (db_args.empty())
+    {
+        // Pure fallback path — set sensible defaults.
+        arg_storage.emplace_back("-std=c++20");
+        arg_storage.emplace_back("-x");
+        arg_storage.emplace_back("c++");
+    }
+    else
+    {
+        for (auto& a : db_args)
+            arg_storage.push_back(std::move(a));
+    }
     for (const auto& a : options.extra_args)
+        arg_storage.push_back(a);
+
+    std::vector<const char*> args;
+    args.reserve(arg_storage.size());
+    for (const auto& a : arg_storage)
         args.push_back(a.c_str());
 
     const auto t_start = std::chrono::steady_clock::now();
@@ -468,8 +667,7 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
         static_cast<int>(args.size()),
         /*unsavedFiles=*/nullptr,
         /*numUnsavedFiles=*/0,
-        CXTranslationUnit_DetailedPreprocessingRecord
-            | CXTranslationUnit_KeepGoing,
+        CXTranslationUnit_DetailedPreprocessingRecord | CXTranslationUnit_KeepGoing,
         &tu);
 
     const auto elapsed = std::chrono::steady_clock::now() - t_start;
@@ -477,20 +675,21 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
     if (static_cast<std::size_t>(elapsed_s) > options.timeout_seconds)
     {
         result.warnings.push_back(makeDiag(
-            core::diag::TIMEOUT, core::Severity::Warning,
-            "libclang parse exceeded " + std::to_string(options.timeout_seconds)
-                + "s soft budget",
+            core::diag::TIMEOUT,
+            core::Severity::Warning,
+            "libclang parse exceeded " + std::to_string(options.timeout_seconds) + "s soft budget",
             path.string()));
     }
 
     if (err != CXError_Success || tu == nullptr)
     {
-        result.errors.push_back(makeDiag(
-            core::diag::PARSE_ERROR, core::Severity::Error,
-            "libclang failed to parse translation unit (code "
-                + std::to_string(static_cast<int>(err)) + ")",
-            path.string()));
-        if (tu) clang_disposeTranslationUnit(tu);
+        result.errors.push_back(makeDiag(core::diag::PARSE_ERROR,
+                                         core::Severity::Error,
+                                         "libclang failed to parse translation unit (code " +
+                                             std::to_string(static_cast<int>(err)) + ")",
+                                         path.string()));
+        if (tu)
+            clang_disposeTranslationUnit(tu);
         clang_disposeIndex(index);
         return result;
     }
@@ -509,31 +708,37 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
     for (const auto& sd : state.structs)
     {
         core::StructAnalysis sa;
-        sa.name                = sd.name;
+        sa.name = sd.name;
         if (!sd.qualified_name.empty() && sd.qualified_name != sd.name)
             sa.qualified_name = sd.qualified_name;
-        sa.kind                = sd.kind;
-        sa.source_location.file   = path.string();
-        sa.source_location.line   = sd.source_line;
+        sa.kind = sd.kind;
+        sa.source_location.file = path.string();
+        sa.source_location.line = sd.source_line;
         sa.source_location.column = sd.source_column;
-        sa.original            = buildLayout(sd);
+        sa.original = buildLayout(sd);
 
         // Per-struct diagnostics that mirror Variant A behaviour.
         if (sd.has_bitfield)
-            result.warnings.push_back(makeDiag(
-                core::diag::BITFIELD_DETECTED, core::Severity::Warning,
-                "struct '" + sd.name + "' has bitfield(s); reorder suppressed",
-                path.string(), sd.source_line));
+            result.warnings.push_back(
+                makeDiag(core::diag::BITFIELD_DETECTED,
+                         core::Severity::Warning,
+                         "struct '" + sd.name + "' has bitfield(s); reorder suppressed",
+                         path.string(),
+                         sd.source_line));
         if (sd.is_polymorphic)
-            result.warnings.push_back(makeDiag(
-                core::diag::VIRTUAL_METHOD_DETECTED, core::Severity::Warning,
-                "struct '" + sd.name + "' is polymorphic; reorder suppressed",
-                path.string(), sd.source_line));
+            result.warnings.push_back(
+                makeDiag(core::diag::VIRTUAL_METHOD_DETECTED,
+                         core::Severity::Warning,
+                         "struct '" + sd.name + "' is polymorphic; reorder suppressed",
+                         path.string(),
+                         sd.source_line));
         if (sd.has_inheritance)
-            result.warnings.push_back(makeDiag(
-                core::diag::INHERITANCE_IGNORED, core::Severity::Warning,
-                "struct '" + sd.name + "' inherits; reorder of own fields not suggested",
-                path.string(), sd.source_line));
+            result.warnings.push_back(
+                makeDiag(core::diag::INHERITANCE_IGNORED,
+                         core::Severity::Warning,
+                         "struct '" + sd.name + "' inherits; reorder of own fields not suggested",
+                         path.string(),
+                         sd.source_line));
 
         applyOptimisation(sd, sa, config);
         result.structs.push_back(std::move(sa));

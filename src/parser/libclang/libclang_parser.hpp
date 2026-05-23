@@ -1,11 +1,11 @@
 #pragma once
 
+#include "core/analysis_result.hpp"
+#include "core/config.hpp"
+
 #include <filesystem>
 #include <string>
 #include <vector>
-
-#include "core/analysis_result.hpp"
-#include "core/config.hpp"
 
 // Variant B parser — full C++ frontend via libclang (ADR-0004).
 //
@@ -21,9 +21,17 @@ namespace core::parser::libclang
 
 struct ParseFileOptions
 {
-    // Extra `-I`, `-D` etc. flags to pass to libclang. Empty by default;
-    // populated from compile_commands.json (Phase 4.2) or user config.
+    // Extra `-I`, `-D` etc. flags to pass to libclang. Appended AFTER args
+    // from compile_commands.json (if any).
     std::vector<std::string> extra_args;
+
+    // Path to `compile_commands.json` (file) or the directory containing it.
+    // Empty → walk-up auto-discovery from the input file's directory.
+    std::filesystem::path compile_commands_path;
+
+    // Disable compile-database discovery entirely. When true, only `extra_args`
+    // and the default `-std=c++20 -x c++` are passed.
+    bool no_compile_db = false;
 
     // Timeout for the parse step. Default 5s per ADR-0004.
     std::size_t timeout_seconds = 5;
@@ -34,8 +42,8 @@ struct ParseFileOptions
 //
 // Errors-as-data: never throws; libclang diagnostics → result.warnings/errors.
 core::AnalysisResult parseFile(const std::filesystem::path& path,
-                               const core::Config&          config,
-                               const ParseFileOptions&      options = {});
+                               const core::Config& config,
+                               const ParseFileOptions& options = {});
 
 // libclang version this binary was compiled against. Useful for `--version`
 // and for diagnostics ("requires libclang ≥ 14").

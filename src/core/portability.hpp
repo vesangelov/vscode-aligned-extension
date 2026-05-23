@@ -8,9 +8,9 @@
 // When the project migrates to C++23, replace with std::unreachable() and
 // delete this macro.
 #if defined(__GNUC__) || defined(__clang__)
-    #define STRUCT_ALIGN_UNREACHABLE() __builtin_unreachable()
+#define STRUCT_ALIGN_UNREACHABLE() __builtin_unreachable()
 #elif defined(_MSC_VER)
-    #define STRUCT_ALIGN_UNREACHABLE() __assume(0)
+#define STRUCT_ALIGN_UNREACHABLE() __assume(0)
 #else
-    #define STRUCT_ALIGN_UNREACHABLE() ((void)0)
+#define STRUCT_ALIGN_UNREACHABLE() ((void)0)
 #endif

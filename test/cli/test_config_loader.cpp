@@ -1,12 +1,11 @@
+#include "cli/config_loader.hpp"
+
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <random>
 #include <string>
-
-#include <gtest/gtest.h>
-
-#include "cli/config_loader.hpp"
 
 namespace fs = std::filesystem;
 
@@ -34,7 +33,7 @@ void setEnvVar(const char* name, const char* value)
 
 cli::HostInfo testHost()
 {
-    return {TargetPlatform::X86_64_LINUX, core::StdlibImpl::Libstdcxx};
+    return { TargetPlatform::X86_64_LINUX, core::StdlibImpl::Libstdcxx };
 }
 
 class ConfigLoaderTest : public ::testing::Test
@@ -45,19 +44,18 @@ protected:
     void SetUp() override
     {
         std::random_device rd;
-        const std::string suffix =
-            std::to_string(rd()) + "-" +
-            ::testing::UnitTest::GetInstance()->current_test_info()->name();
+        const std::string suffix = std::to_string(rd()) + "-" +
+                                   ::testing::UnitTest::GetInstance()->current_test_info()->name();
         temp_dir = fs::temp_directory_path() / ("struct-align-test-" + suffix);
         fs::create_directories(temp_dir);
 
         // Clear any inherited env so tests are deterministic.
-        for (const char* var : {
-            "STRUCT_ALIGN_PLATFORM", "STRUCT_ALIGN_VARIANT",
-            "STRUCT_ALIGN_STDLIB_IMPL", "STRUCT_ALIGN_LIBCLANG__PATH",
-            "STRUCT_ALIGN_LIBCLANG__COMPILE_COMMANDS",
-            "STRUCT_ALIGN_LOGGING__LEVEL"
-        })
+        for (const char* var : { "STRUCT_ALIGN_PLATFORM",
+                                 "STRUCT_ALIGN_VARIANT",
+                                 "STRUCT_ALIGN_STDLIB_IMPL",
+                                 "STRUCT_ALIGN_LIBCLANG__PATH",
+                                 "STRUCT_ALIGN_LIBCLANG__COMPILE_COMMANDS",
+                                 "STRUCT_ALIGN_LOGGING__LEVEL" })
         {
             unsetEnvVar(var);
         }
@@ -107,11 +105,11 @@ TEST_F(ConfigLoaderTest, Defaults_ApplyHostInfo)
 TEST_F(ConfigLoaderTest, CliOverrides_ChangeFields)
 {
     cli::ConfigSources s = sourcesSkippingFiles();
-    s.cli_overrides["platform"]                              = "x86_64-windows";
-    s.cli_overrides["variant"]                               = "libclang";
-    s.cli_overrides["output.format"]                         = "json";
-    s.cli_overrides["output.padding_percentage_threshold"]   = "10.5";
-    s.cli_overrides["logging.level"]                         = "debug";
+    s.cli_overrides["platform"] = "x86_64-windows";
+    s.cli_overrides["variant"] = "libclang";
+    s.cli_overrides["output.format"] = "json";
+    s.cli_overrides["output.padding_percentage_threshold"] = "10.5";
+    s.cli_overrides["logging.level"] = "debug";
 
     core::AnalysisResult d;
     auto cfg = cli::loadConfig(s, testHost(), d);
@@ -138,8 +136,8 @@ TEST_F(ConfigLoaderTest, CliOverrides_InvalidValueEmitsWarning)
 TEST_F(ConfigLoaderTest, CliTypes_AddedToRegistry)
 {
     cli::ConfigSources s = sourcesSkippingFiles();
-    s.cli_types["MyType"]    = {16, 8};
-    s.cli_types["AnotherT"]  = {24, 8};
+    s.cli_types["MyType"] = { 16, 8 };
+    s.cli_types["AnotherT"] = { 24, 8 };
 
     core::AnalysisResult d;
     auto cfg = cli::loadConfig(s, testHost(), d);
@@ -153,10 +151,10 @@ TEST_F(ConfigLoaderTest, CliTypes_AddedToRegistry)
 
 TEST_F(ConfigLoaderTest, EnvVars_ChangeFields)
 {
-    setEnvVar("STRUCT_ALIGN_PLATFORM",            "x86_32");
-    setEnvVar("STRUCT_ALIGN_VARIANT",             "libclang");
-    setEnvVar("STRUCT_ALIGN_LIBCLANG__PATH",      "/opt/llvm/lib/libclang.so");
-    setEnvVar("STRUCT_ALIGN_LOGGING__LEVEL",      "warn");
+    setEnvVar("STRUCT_ALIGN_PLATFORM", "x86_32");
+    setEnvVar("STRUCT_ALIGN_VARIANT", "libclang");
+    setEnvVar("STRUCT_ALIGN_LIBCLANG__PATH", "/opt/llvm/lib/libclang.so");
+    setEnvVar("STRUCT_ALIGN_LOGGING__LEVEL", "warn");
 
     core::AnalysisResult d;
     auto cfg = cli::loadConfig(sourcesSkippingFiles(), testHost(), d);
@@ -250,7 +248,7 @@ TEST_F(ConfigLoaderTest, ProjectConfigFile_MajorVersionMismatch_EmitsError)
 
 TEST_F(ConfigLoaderTest, ParseCliArgs_LongFlagWithEquals)
 {
-    const char* argv[] = {"struct-align", "--platform=x86_32", "input.hpp"};
+    const char* argv[] = { "struct-align", "--platform=x86_32", "input.hpp" };
     int argc = 3;
 
     std::optional<std::string> input_file;
@@ -265,7 +263,7 @@ TEST_F(ConfigLoaderTest, ParseCliArgs_LongFlagWithEquals)
 
 TEST_F(ConfigLoaderTest, ParseCliArgs_LongFlagSpaceSeparated)
 {
-    const char* argv[] = {"struct-align", "--platform", "x86_64-windows"};
+    const char* argv[] = { "struct-align", "--platform", "x86_64-windows" };
     int argc = 3;
 
     std::optional<std::string> input_file;
@@ -278,7 +276,7 @@ TEST_F(ConfigLoaderTest, ParseCliArgs_LongFlagSpaceSeparated)
 
 TEST_F(ConfigLoaderTest, ParseCliArgs_BooleanFlags)
 {
-    const char* argv[] = {"struct-align", "--no-config", "--json"};
+    const char* argv[] = { "struct-align", "--no-config", "--json" };
     int argc = 3;
 
     std::optional<std::string> input_file;
@@ -291,7 +289,7 @@ TEST_F(ConfigLoaderTest, ParseCliArgs_BooleanFlags)
 
 TEST_F(ConfigLoaderTest, ParseCliArgs_TypeFlag)
 {
-    const char* argv[] = {"struct-align", "--type", "MyType=16,8"};
+    const char* argv[] = { "struct-align", "--type", "MyType=16,8" };
     int argc = 3;
 
     std::optional<std::string> input_file;
@@ -305,7 +303,7 @@ TEST_F(ConfigLoaderTest, ParseCliArgs_TypeFlag)
 
 TEST_F(ConfigLoaderTest, ParseCliArgs_MultipleInputsWarnsAndKeepsLast)
 {
-    const char* argv[] = {"struct-align", "first.hpp", "second.hpp"};
+    const char* argv[] = { "struct-align", "first.hpp", "second.hpp" };
     int argc = 3;
 
     std::optional<std::string> input_file;
@@ -341,11 +339,11 @@ TEST_F(ConfigLoaderTest, WalkUp_FindsConfigInParentDir)
 TEST_F(ConfigLoaderTest, NoConfigFlag_SkipsFileLayers)
 {
     // File would set platform=x86_32 if loaded.
-    auto path = writeFile("struct-align.config.json",
-        R"({"schema_version":"1.0.0","platform":"x86_32"})");
+    auto path =
+        writeFile("struct-align.config.json", R"({"schema_version":"1.0.0","platform":"x86_32"})");
 
     cli::ConfigSources s;
-    s.skip_config_files    = true;
+    s.skip_config_files = true;
     s.explicit_config_path = path.string(); // would normally take precedence
 
     core::AnalysisResult d;

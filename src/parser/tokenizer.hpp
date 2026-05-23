@@ -19,11 +19,11 @@ namespace core::parser
 struct Token
 {
     std::string_view text;
-    std::size_t      pos           = 0;    // byte offset in the source
-    std::size_t      line          = 1;    // 1-based line where the token starts
-    bool             is_id         = false; // identifier-like
-    bool             is_num        = false;
-    bool             at_line_start = false; // first non-whitespace token on its line
+    std::size_t pos = 0;  // byte offset in the source
+    std::size_t line = 1; // 1-based line where the token starts
+    bool is_id = false;   // identifier-like
+    bool is_num = false;
+    bool at_line_start = false; // first non-whitespace token on its line
 };
 
 inline bool isIdStart(unsigned char c)
@@ -39,12 +39,13 @@ inline bool isIdCont(unsigned char c)
 inline std::vector<Token> tokenize(std::string_view src)
 {
     std::vector<Token> tokens;
-    std::size_t i          = 0;
-    std::size_t line       = 1;
-    bool        fresh_line = true;
+    std::size_t i = 0;
+    std::size_t line = 1;
+    bool fresh_line = true;
 
-    auto emit = [&](std::string_view text, std::size_t at, bool is_id, bool is_num) {
-        tokens.push_back({text, at, line, is_id, is_num, fresh_line});
+    auto emit = [&](std::string_view text, std::size_t at, bool is_id, bool is_num)
+    {
+        tokens.push_back({ text, at, line, is_id, is_num, fresh_line });
         fresh_line = false;
     };
 
@@ -82,8 +83,7 @@ inline std::vector<Token> tokenize(std::string_view src)
             while (i < src.size())
             {
                 const char ch = src[i];
-                if (std::isalnum(static_cast<unsigned char>(ch)) != 0
-                    || ch == '\'' || ch == '.')
+                if (std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '\'' || ch == '.')
                 {
                     ++i;
                 }

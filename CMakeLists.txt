@@ -71,6 +71,10 @@ if(BUILD_CLI AND NOT EMSCRIPTEN)
     endif()
 endif()
 
+# Wire libclang Variant B into the CLI when its parser library is built.
+# This block runs AFTER the libclang subdirectory has had a chance to define
+# struct-align-libclang (see below).
+
 # ─── Variant B (libclang) — gated, off by default (Phase 4) ───────────────────
 if(BUILD_LIBCLANG_PARSER)
     if(EXISTS "${CMAKE_SOURCE_DIR}/src/parser/libclang/CMakeLists.txt")
@@ -79,6 +83,12 @@ if(BUILD_LIBCLANG_PARSER)
         message(FATAL_ERROR
             "BUILD_LIBCLANG_PARSER=ON but src/parser/libclang/CMakeLists.txt "
             "is missing. Variant B is a Phase 4 deliverable; see ADR-0004.")
+    endif()
+
+    # Wire the libclang parser into the CLI binary when both are present.
+    if(TARGET struct-align-cli AND TARGET struct-align-libclang)
+        target_link_libraries(struct-align-cli PRIVATE struct-align-libclang)
+        target_compile_definitions(struct-align-cli PRIVATE STRUCT_ALIGN_HAS_LIBCLANG=1)
     endif()
 endif()
 

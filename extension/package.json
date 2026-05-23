@@ -76,13 +76,55 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Validate the WASM module's JSON output against the embedded ADR-0003 schema on every analysis. Off by default; enable for debugging WASM/schema drift."
+                },
+                "structAlign.deepAnalysis": {
+                    "type": "string",
+                    "default": "off",
+                    "enum": [
+                        "off",
+                        "on-save",
+                        "on-demand"
+                    ],
+                    "enumDescriptions": [
+                        "Never run deep (libclang) analysis.",
+                        "Run libclang analysis on every save (replaces lightweight diagnostics for that document when successful).",
+                        "Only run libclang analysis when triggered manually via 'struct-align: Run deep analysis'."
+                    ],
+                    "description": "Variant B (libclang) analysis trigger. Requires struct-align-cli built with BUILD_LIBCLANG_PARSER=ON on PATH (or set 'structAlign.cliPath')."
+                },
+                "structAlign.cliPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Path to the struct-align-cli binary. Empty = auto-detect from PATH."
+                },
+                "structAlign.compileCommandsPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Path to compile_commands.json (file or its directory). Empty = libclang walks up from the source file."
+                },
+                "structAlign.deepAnalysisTimeoutSec": {
+                    "type": "number",
+                    "default": 5,
+                    "minimum": 1,
+                    "maximum": 60,
+                    "description": "Timeout for the libclang subprocess (seconds). Cancelled invocations don't replace prior results."
                 }
             }
         },
         "commands": [
             {
                 "command": "structAlign.analyzeFile",
-                "title": "struct-align: Analyze current file",
+                "title": "struct-align: Analyze current file (lightweight)",
+                "category": "struct-align"
+            },
+            {
+                "command": "structAlign.runDeepAnalysis",
+                "title": "struct-align: Run deep analysis (libclang)",
+                "category": "struct-align"
+            },
+            {
+                "command": "structAlign.showOutput",
+                "title": "struct-align: Show output channel",
                 "category": "struct-align"
             }
         ]

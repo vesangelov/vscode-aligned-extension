@@ -1,21 +1,21 @@
-#include <chrono>
-#include <cstddef>
-#include <string>
-#include <vector>
-
-#include <gtest/gtest.h>
-
 #include "core/analysis_result.hpp"
 #include "core/config.hpp"
 #include "core/layout_engine.hpp"
 #include "core/optimizer.hpp"
 #include "core/reporter.hpp"
 #include "core/types.hpp"
+
 #include "parser/field_stage.hpp"
 #include "parser/lex_stage.hpp"
 #include "parser/pipeline.hpp"
 #include "parser/resolve_stage.hpp"
 #include "parser/scope_stage.hpp"
+
+#include <chrono>
+#include <cstddef>
+#include <gtest/gtest.h>
+#include <string>
+#include <vector>
 
 // Benchmark suite — ADR-0010 §"Implementation rules" performance budgets.
 //
@@ -64,7 +64,8 @@ template <typename Fn>
 double measureMs(Fn&& fn, int iterations)
 {
     const auto t0 = clock_t::now();
-    for (int i = 0; i < iterations; ++i) fn();
+    for (int i = 0; i < iterations; ++i)
+        fn();
     const auto t1 = clock_t::now();
     return std::chrono::duration<double, std::milli>(t1 - t0).count() / iterations;
 }
@@ -72,10 +73,10 @@ double measureMs(Fn&& fn, int iterations)
 core::Config defaultBenchConfig()
 {
     core::Config cfg;
-    cfg.platform        = TargetPlatform::X86_64_LINUX;
-    cfg.stdlib_impl     = core::StdlibImpl::Libstdcxx;
-    cfg.variant         = core::Variant::Lightweight;
-    cfg.output.format   = core::OutputFormat::Json;
+    cfg.platform = TargetPlatform::X86_64_LINUX;
+    cfg.stdlib_impl = core::StdlibImpl::Libstdcxx;
+    cfg.variant = core::Variant::Lightweight;
+    cfg.output.format = core::OutputFormat::Json;
     return cfg;
 }
 
@@ -99,33 +100,44 @@ TEST(Benchmark, ParseStages_1KB)
         for (auto& scope : scopes.scopes)
         {
             auto fields = core::parser::classifyFields(lex.clean_source, scope, "bench.hpp", d);
-            core::parser::TypeResolver r(cfg.platform, cfg.stdlib_impl,
-                scopes.typedefs, cfg.types, lex.annotations, cascade);
+            core::parser::TypeResolver r(cfg.platform,
+                                         cfg.stdlib_impl,
+                                         scopes.typedefs,
+                                         cfg.types,
+                                         lex.annotations,
+                                         cascade);
             (void)r.resolveAll(fields, scope.name, "bench.hpp", d);
         }
     }
 
-    const double ms = measureMs([&]() {
-        core::AnalysisResult d;
-        auto lex = core::parser::lexicalPreprocess(source, "bench.hpp", d);
-        auto scopes = core::parser::discoverScopes(lex.clean_source, "bench.hpp", d);
-        core::parser::CascadeLookup cascade;
-        for (auto& scope : scopes.scopes)
+    const double ms = measureMs(
+        [&]()
         {
-            auto fields = core::parser::classifyFields(lex.clean_source, scope, "bench.hpp", d);
-            core::parser::TypeResolver r(cfg.platform, cfg.stdlib_impl,
-                scopes.typedefs, cfg.types, lex.annotations, cascade);
-            (void)r.resolveAll(fields, scope.name, "bench.hpp", d);
-        }
-    }, 100);
+            core::AnalysisResult d;
+            auto lex = core::parser::lexicalPreprocess(source, "bench.hpp", d);
+            auto scopes = core::parser::discoverScopes(lex.clean_source, "bench.hpp", d);
+            core::parser::CascadeLookup cascade;
+            for (auto& scope : scopes.scopes)
+            {
+                auto fields = core::parser::classifyFields(lex.clean_source, scope, "bench.hpp", d);
+                core::parser::TypeResolver r(cfg.platform,
+                                             cfg.stdlib_impl,
+                                             scopes.typedefs,
+                                             cfg.types,
+                                             lex.annotations,
+                                             cascade);
+                (void)r.resolveAll(fields, scope.name, "bench.hpp", d);
+            }
+        },
+        100);
 
     const double per_kb = ms / static_cast<double>(kb);
-    GTEST_LOG_(INFO) << "ParseStages 1KB: " << ms << " ms ("
-                     << per_kb << " ms/KB, " << source.size() << " bytes input)";
+    GTEST_LOG_(INFO) << "ParseStages 1KB: " << ms << " ms (" << per_kb << " ms/KB, "
+                     << source.size() << " bytes input)";
 
     // Generous CI bound: 10x the dev target of 5 ms/KB.
-    EXPECT_LT(per_kb, 50.0)
-        << "Parser perf regression: " << per_kb << " ms/KB (ADR-0010 target: 5)";
+    EXPECT_LT(per_kb, 50.0) << "Parser perf regression: " << per_kb
+                            << " ms/KB (ADR-0010 target: 5)";
 }
 
 TEST(Benchmark, ParseStages_5KB)
@@ -143,32 +155,43 @@ TEST(Benchmark, ParseStages_5KB)
         for (auto& scope : scopes.scopes)
         {
             auto fields = core::parser::classifyFields(lex.clean_source, scope, "bench.hpp", d);
-            core::parser::TypeResolver r(cfg.platform, cfg.stdlib_impl,
-                scopes.typedefs, cfg.types, lex.annotations, cascade);
+            core::parser::TypeResolver r(cfg.platform,
+                                         cfg.stdlib_impl,
+                                         scopes.typedefs,
+                                         cfg.types,
+                                         lex.annotations,
+                                         cascade);
             (void)r.resolveAll(fields, scope.name, "bench.hpp", d);
         }
     }
 
-    const double ms = measureMs([&]() {
-        core::AnalysisResult d;
-        auto lex = core::parser::lexicalPreprocess(source, "bench.hpp", d);
-        auto scopes = core::parser::discoverScopes(lex.clean_source, "bench.hpp", d);
-        core::parser::CascadeLookup cascade;
-        for (auto& scope : scopes.scopes)
+    const double ms = measureMs(
+        [&]()
         {
-            auto fields = core::parser::classifyFields(lex.clean_source, scope, "bench.hpp", d);
-            core::parser::TypeResolver r(cfg.platform, cfg.stdlib_impl,
-                scopes.typedefs, cfg.types, lex.annotations, cascade);
-            (void)r.resolveAll(fields, scope.name, "bench.hpp", d);
-        }
-    }, 50);
+            core::AnalysisResult d;
+            auto lex = core::parser::lexicalPreprocess(source, "bench.hpp", d);
+            auto scopes = core::parser::discoverScopes(lex.clean_source, "bench.hpp", d);
+            core::parser::CascadeLookup cascade;
+            for (auto& scope : scopes.scopes)
+            {
+                auto fields = core::parser::classifyFields(lex.clean_source, scope, "bench.hpp", d);
+                core::parser::TypeResolver r(cfg.platform,
+                                             cfg.stdlib_impl,
+                                             scopes.typedefs,
+                                             cfg.types,
+                                             lex.annotations,
+                                             cascade);
+                (void)r.resolveAll(fields, scope.name, "bench.hpp", d);
+            }
+        },
+        50);
 
     const double per_kb = ms / static_cast<double>(kb);
-    GTEST_LOG_(INFO) << "ParseStages 5KB: " << ms << " ms ("
-                     << per_kb << " ms/KB, " << source.size() << " bytes input)";
+    GTEST_LOG_(INFO) << "ParseStages 5KB: " << ms << " ms (" << per_kb << " ms/KB, "
+                     << source.size() << " bytes input)";
 
-    EXPECT_LT(per_kb, 50.0)
-        << "Parser perf regression: " << per_kb << " ms/KB (ADR-0010 target: 5)";
+    EXPECT_LT(per_kb, 50.0) << "Parser perf regression: " << per_kb
+                            << " ms/KB (ADR-0010 target: 5)";
 }
 
 // ─── End-to-end benchmarks (analyze + JSON serialize) ────────────────────────
@@ -184,16 +207,18 @@ TEST(Benchmark, EndToEnd_5KB)
         (void)core::toJson(result);
     }
 
-    const double ms = measureMs([&]() {
-        auto result = core::parser::analyzeSource(source, "bench.hpp", cfg);
-        (void)core::toJson(result);
-    }, 50);
+    const double ms = measureMs(
+        [&]()
+        {
+            auto result = core::parser::analyzeSource(source, "bench.hpp", cfg);
+            (void)core::toJson(result);
+        },
+        50);
 
     GTEST_LOG_(INFO) << "EndToEnd 5KB: " << ms << " ms (" << source.size() << " bytes input)";
 
     // ADR-0010 target: ≤ 20 ms. Generous CI bound: 10x.
-    EXPECT_LT(ms, 200.0)
-        << "End-to-end perf regression: " << ms << " ms (ADR-0010 target: 20)";
+    EXPECT_LT(ms, 200.0) << "End-to-end perf regression: " << ms << " ms (ADR-0010 target: 20)";
 }
 
 TEST(Benchmark, EndToEnd_20KB)
@@ -207,16 +232,18 @@ TEST(Benchmark, EndToEnd_20KB)
         (void)core::toJson(result);
     }
 
-    const double ms = measureMs([&]() {
-        auto result = core::parser::analyzeSource(source, "bench.hpp", cfg);
-        (void)core::toJson(result);
-    }, 20);
+    const double ms = measureMs(
+        [&]()
+        {
+            auto result = core::parser::analyzeSource(source, "bench.hpp", cfg);
+            (void)core::toJson(result);
+        },
+        20);
 
     GTEST_LOG_(INFO) << "EndToEnd 20KB: " << ms << " ms (" << source.size() << " bytes input)";
 
     // Linear-ish scaling expected — 4x the 5KB budget.
-    EXPECT_LT(ms, 800.0)
-        << "End-to-end 20KB perf regression: " << ms << " ms";
+    EXPECT_LT(ms, 800.0) << "End-to-end 20KB perf regression: " << ms << " ms";
 }
 
 // ─── Stage 1 isolated — lexical preprocessing pure cost ──────────────────────
@@ -232,14 +259,16 @@ TEST(Benchmark, LexStage_5KB)
         (void)core::parser::lexicalPreprocess(source, "bench.hpp", d);
     }
 
-    const double ms = measureMs([&]() {
-        core::AnalysisResult d;
-        (void)core::parser::lexicalPreprocess(source, "bench.hpp", d);
-    }, 200);
+    const double ms = measureMs(
+        [&]()
+        {
+            core::AnalysisResult d;
+            (void)core::parser::lexicalPreprocess(source, "bench.hpp", d);
+        },
+        200);
 
     const double per_kb = ms / static_cast<double>(kb);
-    GTEST_LOG_(INFO) << "LexStage 5KB: " << ms << " ms ("
-                     << per_kb << " ms/KB)";
+    GTEST_LOG_(INFO) << "LexStage 5KB: " << ms << " ms (" << per_kb << " ms/KB)";
 
     // Lex alone should be much faster than full parse — generous 10 ms/KB.
     EXPECT_LT(per_kb, 10.0) << "Lex perf regression: " << per_kb << " ms/KB";

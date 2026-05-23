@@ -1,12 +1,12 @@
 #pragma once
 
+#include "core/config.hpp"
+#include "core/types.hpp"
+
 #include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
-
-#include "core/config.hpp"
-#include "core/types.hpp"
 
 // Stdlib heuristic table — ADR-0005 §"Stdlib heuristic table".
 //
@@ -24,7 +24,7 @@ namespace core
 
 struct StdlibTypeEntry
 {
-    std::size_t size      = 0;
+    std::size_t size = 0;
     std::size_t alignment = 1;
     // Cross-stdlib variance is high (≥ 8 bytes between libstdc++/libc++/MSVC).
     // Emit a stronger warning when set.
@@ -54,8 +54,8 @@ inline std::string_view stripStdPrefix(std::string_view s)
 // approximate other stdlibs from them; high_variance is set for entries
 // that are known to diverge by 8+ bytes across stdlibs.
 inline std::optional<StdlibTypeEntry> lookupStdlibType(std::string_view raw_name,
-                                                       TargetPlatform   platform,
-                                                       StdlibImpl       stdlib_impl)
+                                                       TargetPlatform platform,
+                                                       StdlibImpl stdlib_impl)
 {
     const std::string_view name = detail::stripStdPrefix(raw_name);
 
@@ -64,7 +64,7 @@ inline std::optional<StdlibTypeEntry> lookupStdlibType(std::string_view raw_name
     const std::size_t ptr_align = ptr_size;
 
     auto entry = [&](std::size_t size, std::size_t align, bool hv = false) {
-        return StdlibTypeEntry{size, align, hv};
+        return StdlibTypeEntry{ size, align, hv };
     };
 
     // string_view: ptr + size — uniform across all stdlibs.
@@ -132,8 +132,8 @@ inline std::optional<StdlibTypeEntry> lookupStdlibType(std::string_view raw_name
     // tuple<T...> / pair / array / optional / variant — these require
     // recursing into the type parameters. We don't model them in the heuristic
     // table; the TypeResolver handles them via cascade or marks UNKNOWN_TYPE.
-    if (name == "tuple" || name == "pair" || name == "array"
-        || name == "optional" || name == "variant")
+    if (name == "tuple" || name == "pair" || name == "array" || name == "optional" ||
+        name == "variant")
         return std::nullopt;
 
     return std::nullopt;

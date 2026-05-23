@@ -1,6 +1,6 @@
-#include <gtest/gtest.h>
-
 #include "parser/lex_stage.hpp"
+
+#include <gtest/gtest.h>
 
 namespace
 {
@@ -11,9 +11,9 @@ using core::parser::LexResult;
 // Convenience wrapper for the common case (filename "x.hpp", fresh diagnostics).
 struct LexCase
 {
-    std::string            filename = "x.hpp";
-    core::AnalysisResult   diags;
-    LexResult              result;
+    std::string filename = "x.hpp";
+    core::AnalysisResult diags;
+    LexResult result;
 
     void run(std::string_view src)
     {
@@ -45,16 +45,15 @@ TEST(LexStage, NoCommentsNoStrings_Unchanged)
 
 TEST(LexStage, LengthInvariant_Holds)
 {
-    const std::string src =
-        "// header comment\n"
-        "/* multi\n"
-        "line */\n"
-        "struct S {\n"
-        "    char* msg = \"hello\";\n"
-        "    char  c   = 'a';\n"
-        "    // @struct-align: size=8 align=4\n"
-        "    int   x;\n"
-        "};\n";
+    const std::string src = "// header comment\n"
+                            "/* multi\n"
+                            "line */\n"
+                            "struct S {\n"
+                            "    char* msg = \"hello\";\n"
+                            "    char  c   = 'a';\n"
+                            "    // @struct-align: size=8 align=4\n"
+                            "    int   x;\n"
+                            "};\n";
     LexCase c;
     c.run(src);
     EXPECT_EQ(c.result.clean_source.size(), src.size());
@@ -128,11 +127,10 @@ TEST(LexStage, Annotation_FlexibleWhitespace)
 TEST(LexStage, Annotation_TrackedLineNumber)
 {
     LexCase c;
-    c.run(
-        "first\n"
-        "second\n"
-        "// @struct-align: size=4 align=4\n"
-        "fourth\n");
+    c.run("first\n"
+          "second\n"
+          "// @struct-align: size=4 align=4\n"
+          "fourth\n");
     ASSERT_EQ(c.result.annotations.size(), 1u);
     EXPECT_EQ(c.result.annotations[0].line, 3u);
 }
@@ -222,7 +220,7 @@ TEST(LexStage, String_UnterminatedAtEOF_Errors)
 
 TEST(LexStage, String_AllPrefixes_Recognized)
 {
-    for (const std::string prefix : {"", "u8", "u", "U", "L"})
+    for (const std::string prefix : { "", "u8", "u", "U", "L" })
     {
         const std::string src = prefix + "\"hello\"";
         LexCase c;
@@ -248,7 +246,7 @@ TEST(LexStage, RawString_BodyReplaced)
     EXPECT_EQ(c.result.clean_source[1], '"');
     EXPECT_EQ(c.result.clean_source[2], 'f');
     EXPECT_EQ(c.result.clean_source[5], '(');
-    EXPECT_EQ(c.result.clean_source[6], ' '); // 'h' wiped
+    EXPECT_EQ(c.result.clean_source[6], ' ');  // 'h' wiped
     EXPECT_EQ(c.result.clean_source[10], ' '); // 'o' wiped
     EXPECT_EQ(c.result.clean_source[11], ')');
     EXPECT_EQ(c.result.clean_source[15], '"');
@@ -346,14 +344,13 @@ TEST(LexStage, IdentifierEndingInR_NotConfusedWithRawString)
 
 TEST(LexStage, ComplexInput_AllArtefactsPresent)
 {
-    const std::string src =
-        "/* file header */\n"
-        "struct S {\n"
-        "    // @struct-align: size=16 align=8\n"
-        "    OpaqueT data;\n"
-        "    const char* name = \"S{x}\"; // inline note\n"
-        "    char       sep  = '|';\n"
-        "};\n";
+    const std::string src = "/* file header */\n"
+                            "struct S {\n"
+                            "    // @struct-align: size=16 align=8\n"
+                            "    OpaqueT data;\n"
+                            "    const char* name = \"S{x}\"; // inline note\n"
+                            "    char       sep  = '|';\n"
+                            "};\n";
     LexCase c;
     c.run(src);
 
@@ -368,13 +365,11 @@ TEST(LexStage, ComplexInput_AllArtefactsPresent)
     // The string body and char body must be wiped — verify no `{` survives
     // inside the (former) string body.
     auto first_brace = c.result.clean_source.find('{');
-    auto last_brace  = c.result.clean_source.rfind('}');
+    auto last_brace = c.result.clean_source.rfind('}');
     // Two real braces remain (struct open/close); the one inside the string
     // is wiped.
-    auto count_braces = [&](char br) {
-        return std::count(c.result.clean_source.begin(),
-                          c.result.clean_source.end(), br);
-    };
+    auto count_braces = [&](char br)
+    { return std::count(c.result.clean_source.begin(), c.result.clean_source.end(), br); };
     EXPECT_EQ(count_braces('{'), 1);
     EXPECT_EQ(count_braces('}'), 1);
     (void)first_brace;

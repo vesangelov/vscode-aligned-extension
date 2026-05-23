@@ -1,9 +1,9 @@
 #pragma once
 
+#include "core/types.hpp"
+
 #include <cstddef>
 #include <gtest/gtest.h>
-
-#include "core/types.hpp"
 
 // Helpers for platform-parameterized layout tests — ADR-0013.
 
@@ -12,7 +12,7 @@ inline FieldInfo makeField(const char* name,
                            TargetPlatform platform,
                            std::size_t original_index)
 {
-    return FieldInfo{name, type, getTypeInfo(type, platform), original_index};
+    return FieldInfo{ name, type, getTypeInfo(type, platform), original_index };
 }
 
 struct ExpectedLayout
@@ -31,9 +31,12 @@ inline ExpectedLayout expectedFor(TargetPlatform p,
 {
     switch (p)
     {
-        case TargetPlatform::X86_64_LINUX:   return linux_;
-        case TargetPlatform::X86_64_WINDOWS: return windows_;
-        case TargetPlatform::X86_32:         return x86_32_;
+    case TargetPlatform::X86_64_LINUX:
+        return linux_;
+    case TargetPlatform::X86_64_WINDOWS:
+        return windows_;
+    case TargetPlatform::X86_32:
+        return x86_32_;
     }
     ADD_FAILURE() << "Unknown TargetPlatform value";
     return {};
