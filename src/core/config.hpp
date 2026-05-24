@@ -64,6 +64,13 @@ struct OutputConfig
 {
     OutputFormat format = OutputFormat::Text;
     double padding_percentage_threshold = 5.0; // ADR-0010 Q6
+
+    // When true, the CLI returns a non-zero exit code if any struct in the
+    // result has a reorder opportunity (i.e., `bytes_saved > 0`). Designed
+    // for pre-commit hooks and CI: "fail the commit if any struct wastes
+    // bytes above the threshold". Errors still always trigger non-zero exit
+    // regardless of this flag.
+    bool strict = false;
 };
 
 // Custom type registry entry — ADR-0005 layer 7.

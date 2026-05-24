@@ -490,6 +490,10 @@ void mergeCliOverrides(core::Config& cfg, const ConfigSources& sources, core::An
         {
             cfg.cache.dir = value;
         }
+        else if (key == "output.strict")
+        {
+            cfg.output.strict = (value == "true" || value == "1");
+        }
         else if (key == "help" || key == "version")
         {
             // Recorded; CLI main.cpp handles these (will short-circuit before
@@ -585,6 +589,11 @@ ConfigSources parseCliArgs(int argc,
         if (arg == "--no-cache")
         {
             s.cli_overrides["cache.enabled"] = "false";
+            continue;
+        }
+        if (arg == "--strict")
+        {
+            s.cli_overrides["output.strict"] = "true";
             continue;
         }
         if (arg == "--help" || arg == "--version")

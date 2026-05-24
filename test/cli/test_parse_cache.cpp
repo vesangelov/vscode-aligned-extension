@@ -277,3 +277,43 @@ TEST_F(CacheFixture, HashConfigSensitiveToCustomTypes)
     b.types["MyType"] = core::ConfigTypeEntry{ 16, 8 };
     EXPECT_NE(cli::cache::hashConfig(a), cli::cache::hashConfig(b));
 }
+
+// ─── cachedJsonHasReorderSavings ─────────────────────────────────────────────
+// Used by the CLI's --strict path on a cache hit to decide exit code without
+// re-running libclang.
+
+TEST_F(CacheFixture, CachedJsonReorderSavingsTrueWhenAnyStructHasSavings)
+{
+    const std::string json =
+        R"({"structs":[{"name":"A","bytes_saved":0},{"name":"B","bytes_saved":8}]})";
+    EXPECT_TRUE(cli::cache::cachedJsonHasReorderSavings(json));
+}
+
+TEST_F(CacheFixture, CachedJsonReorderSavingsFalseWhenAllZero)
+{
+    const std::string json =
+        R"({"structs":[{"name":"A","bytes_saved":0},{"name":"B","bytes_saved":0}]})";
+    EXPECT_FALSE(cli::cache::cachedJsonHasReorderSavings(json));
+}
+
+TEST_F(CacheFixture, CachedJsonReorderSavingsFalseWhenBytesSavedIsNull)
+{
+    // `bytes_saved` is null for already-optimal or unoptimizable structs.
+    const std::string json = R"({"structs":[{"name":"A","bytes_saved":null}]})";
+    EXPECT_FALSE(cli::cache::cachedJsonHasReorderSavings(json));
+}
+
+TEST_F(CacheFixture, CachedJsonReorderSavingsFalseOnEmptyStructs)
+{
+    EXPECT_FALSE(cli::cache::cachedJsonHasReorderSavings(R"({"structs":[]})"));
+}
+
+TEST_F(CacheFixture, CachedJsonReorderSavingsFalseOnCorruptInput)
+{
+    // Malformed JSON must not throw — treat as "no savings" so the gate
+    // doesn't fail on broken cache. Cache layer separately invalidates
+    // corrupt entries via the schema check in lookupJson.
+    EXPECT_FALSE(cli::cache::cachedJsonHasReorderSavings("{not json"));
+    EXPECT_FALSE(cli::cache::cachedJsonHasReorderSavings(""));
+    EXPECT_FALSE(cli::cache::cachedJsonHasReorderSavings("null"));
+}

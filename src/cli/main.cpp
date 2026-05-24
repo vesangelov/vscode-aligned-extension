@@ -8,6 +8,7 @@
 #include "cli/config_loader.hpp"
 #include "cli/parse_cache.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -51,6 +52,8 @@ void printHelp()
                  "  --cache              Enable disk cache for Variant B JSON output\n"
                  "  --no-cache           Disable disk cache (overrides config)\n"
                  "  --cache-dir=<path>   Cache directory (default: OS-specific)\n"
+                 "  --strict             Exit non-zero if any struct has reorder savings\n"
+                 "                       (designed for pre-commit / CI gates)\n"
                  "  --help               Print this help and exit\n"
                  "  --version            Print version and exit\n";
 }
@@ -67,13 +70,29 @@ core::Diagnostic makeIoError(const std::string& msg, const std::string& file)
     return d;
 }
 
-int emit(const core::AnalysisResult& result, core::OutputFormat format)
+// Returns true if `strict` is set AND at least one struct has a reorder
+// opportunity (i.e., `bytes_saved > 0`). The pipeline only populates
+// bytes_saved when padding ≥ threshold, so this naturally honors
+// `output.padding_percentage_threshold` without re-checking it here.
+bool hasStrictFailure(const core::AnalysisResult& result)
 {
-    if (format == core::OutputFormat::Json)
+    return std::any_of(result.structs.begin(),
+                       result.structs.end(),
+                       [](const core::StructAnalysis& s)
+                       { return s.bytes_saved.has_value() && *s.bytes_saved > 0; });
+}
+
+int emit(const core::AnalysisResult& result, const core::OutputConfig& output)
+{
+    if (output.format == core::OutputFormat::Json)
         std::cout << core::toJson(result) << '\n';
     else
         std::cout << core::toText(result);
-    return result.errors.empty() ? 0 : 1;
+    if (!result.errors.empty())
+        return 1;
+    if (output.strict && hasStrictFailure(result))
+        return 1;
+    return 0;
 }
 
 } // namespace
@@ -120,7 +139,7 @@ int main(int argc, char** argv)
             r.warnings = std::move(pre_diags.warnings);
             r.errors = std::move(pre_diags.errors);
             r.errors.push_back(makeIoError("Cannot open input file: " + *input_file, *input_file));
-            return emit(r, config.output.format);
+            return emit(r, config.output);
         }
         std::stringstream ss;
         ss << f.rdbuf();
@@ -152,6 +171,11 @@ int main(int argc, char** argv)
             if (auto hit = cli::cache::lookupJson(*cache_dir_resolved, *cache_key); hit)
             {
                 std::cout << *hit << '\n';
+                // On --strict, the cached JSON must still be scanned for reorder
+                // savings; otherwise a stale "wasteful" struct in the cache
+                // would silently pass the gate.
+                if (config.output.strict && cli::cache::cachedJsonHasReorderSavings(*hit))
+                    return 1;
                 return 0;
             }
         }
@@ -204,7 +228,7 @@ int main(int argc, char** argv)
             return 0;
         }
 
-        return emit(result, config.output.format);
+        return emit(result, config.output);
     }
     catch (const std::bad_alloc&)
     {

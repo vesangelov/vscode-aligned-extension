@@ -135,6 +135,50 @@ cmake --build build
 
 ---
 
+## CI / pre-commit integration
+
+`struct-align-cli` ships a `--strict` flag that returns a non-zero exit code when any analyzed struct has reorder savings ≥ `paddingThreshold`. This makes it suitable as a gate in:
+
+### [pre-commit](https://pre-commit.com)
+
+The repo exposes a [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) with two hooks:
+
+```yaml
+# .pre-commit-config.yaml in the consumer project
+repos:
+  - repo: https://github.com/vesangelov/vscode-aligned-extension
+    rev: v1.0.0
+    hooks:
+      - id: struct-align          # text output, blocks commit on padding regressions
+      # - id: struct-align-json   # JSON output for CI annotation tooling
+```
+
+`struct-align-cli` must already be on `$PATH`. Build & install:
+
+```bash
+cmake -S . -B build && cmake --build build -j
+sudo install -m 0755 build/struct-align-cli /usr/local/bin/
+```
+
+### Plain CI step
+
+```yaml
+- name: struct-align gate
+  run: |
+    find src -name '*.hpp' -o -name '*.cpp' \
+      | xargs -I{} struct-align-cli --strict --json {} \
+      || (echo "::error::struct padding regression — run struct-align locally" && exit 1)
+```
+
+The `--threshold=<N>` flag tunes the strictness:
+
+```bash
+struct-align-cli --strict --threshold=10 src/foo.hpp   # only fails ≥ 10% padding
+struct-align-cli --strict --threshold=0  src/foo.hpp   # any reorder opportunity fails
+```
+
+---
+
 ## How it works
 
 Architecture and design decisions are recorded as ADRs in [docs/adr/](docs/adr/). Start with the [index](docs/adr/README.md) — each ADR is small, focused, and explains a single decision.

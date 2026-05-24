@@ -271,4 +271,29 @@ void storeJson(const fs::path& cache_dir,
         fs::remove(temp_path, ec);
 }
 
+bool cachedJsonHasReorderSavings(const std::string& analysis_json)
+{
+    json j;
+    try
+    {
+        j = json::parse(analysis_json);
+    }
+    catch (const json::exception&)
+    {
+        return false;
+    }
+    if (!j.is_object() || !j.contains("structs") || !j["structs"].is_array())
+        return false;
+    const auto& structs = j["structs"];
+    return std::any_of(structs.begin(),
+                       structs.end(),
+                       [](const json& s)
+                       {
+                           if (!s.is_object() || !s.contains("bytes_saved"))
+                               return false;
+                           const auto& bs = s["bytes_saved"];
+                           return bs.is_number_integer() && bs.get<std::int64_t>() > 0;
+                       });
+}
+
 } // namespace cli::cache

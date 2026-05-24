@@ -1,0 +1,46 @@
+# Pre-commit hook definitions consumed by https://pre-commit.com.
+#
+# Downstream projects add this to their .pre-commit-config.yaml:
+#
+#   repos:
+#     - repo: https://github.com/vesangelov/vscode-aligned-extension
+#       rev: v1.0.0
+#       hooks:
+#         - id: struct-align
+#
+# The hook calls `struct-align-cli --strict` on every staged C/C++ file.
+# Exit code 1 (= commit blocked) when any struct has reorder savings ≥ the
+# configured threshold; exit code 0 otherwise. See `--help` for the full
+# flag list (override threshold, target platform, stdlib, etc.).
+#
+# Requires `struct-align-cli` on $PATH. Build & install from the repo with:
+#
+#   cmake -S . -B build && cmake --build build -j
+#   sudo install -m 0755 build/struct-align-cli /usr/local/bin/
+#
+# (Or `cargo install`-style via the future v1.x packaging — to be added.)
+
+- id: struct-align
+  name: struct-align (C/C++ struct padding gate)
+  description: >
+    Fail the commit if any staged C/C++ file contains a struct with reorder
+    savings ≥ paddingThreshold. Surfaces wasted-memory regressions before
+    they land. Configuration via CLI args (see `struct-align-cli --help`).
+  entry: struct-align-cli --strict
+  language: system
+  types_or: [c, c++]
+  # Run once per file, not once total — preserves filename-level granularity
+  # and matches how the on-the-extension analyzer works.
+  pass_filenames: true
+
+- id: struct-align-json
+  name: struct-align (JSON output for CI annotation parsing)
+  description: >
+    Same as `struct-align` but emits ADR-0003 JSON to stdout. Designed for
+    CI pipelines that post structured PR comments (e.g., reviewdog, custom
+    GitHub Action). The JSON includes per-struct byte maps + suggested
+    reorder, so downstream tooling can render rich diffs.
+  entry: struct-align-cli --strict --json
+  language: system
+  types_or: [c, c++]
+  pass_filenames: true

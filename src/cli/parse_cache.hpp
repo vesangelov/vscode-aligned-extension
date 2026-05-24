@@ -89,6 +89,12 @@ void storeJson(const std::filesystem::path& cache_dir,
                const std::string& analysis_json,
                const std::vector<std::filesystem::path>& dependencies);
 
+// Scan an emitted-JSON string for at least one struct with `bytes_saved > 0`.
+// Used by the CLI's `--strict` exit-code path on a cache hit, so a stale
+// "wasteful" cached result still fails the gate without re-parsing the source.
+// Returns false on any JSON-parse error (treat unparseable cache as benign).
+bool cachedJsonHasReorderSavings(const std::string& analysis_json);
+
 // Reserved for a future AnalysisResult round-trip API (needs fromJson, which
 // the codebase doesn't have yet). Currently both stubs no-op.
 std::optional<core::AnalysisResult> lookup(const std::filesystem::path& cache_dir,
