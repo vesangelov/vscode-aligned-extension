@@ -35,6 +35,12 @@ struct ParseFileOptions
 
     // Timeout for the parse step. Default 5s per ADR-0004.
     std::size_t timeout_seconds = 5;
+
+    // If non-null, populated by parseFile() with absolute paths of every file
+    // libclang included while parsing the TU (the input file itself is NOT
+    // listed). Used by parse_cache.hpp for dependency-mtime invalidation.
+    // Populated even on parse error, as long as the TU was created.
+    std::vector<std::filesystem::path>* out_inclusions = nullptr;
 };
 
 // Parse the file with libclang and produce an AnalysisResult conforming to

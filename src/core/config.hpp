@@ -46,6 +46,15 @@ struct LibclangConfig
     std::size_t timeout_seconds = 5;
 };
 
+// Disk-cache settings for libclang Variant B (ADR-0004 Phase 4.5).
+// Disabled by default in v1 — opt-in via --cache or settings cascade.
+// Only affects --json output mode; text mode bypasses cache.
+struct CacheConfig
+{
+    bool enabled = false;
+    std::optional<std::string> dir; // explicit cache directory; default is OS-specific
+};
+
 struct LoggingConfig
 {
     log::Level level = log::Level::Info;
@@ -73,6 +82,7 @@ struct Config
     LibclangConfig libclang;
     LoggingConfig logging;
     OutputConfig output;
+    CacheConfig cache;
 };
 
 // Default constructor returns the layer-5 (built-in) Config. Layer 1–4 loaders

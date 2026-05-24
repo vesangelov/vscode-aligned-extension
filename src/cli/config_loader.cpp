@@ -482,6 +482,14 @@ void mergeCliOverrides(core::Config& cfg, const ConfigSources& sources, core::An
                                "Invalid --threshold value: " + value));
             }
         }
+        else if (key == "cache.enabled")
+        {
+            cfg.cache.enabled = (value == "true" || value == "1");
+        }
+        else if (key == "cache.dir")
+        {
+            cfg.cache.dir = value;
+        }
         else if (key == "help" || key == "version")
         {
             // Recorded; CLI main.cpp handles these (will short-circuit before
@@ -550,6 +558,8 @@ ConfigSources parseCliArgs(int argc,
             return "logging.level";
         if (flag == "threshold")
             return "output.padding_percentage_threshold";
+        if (flag == "cache-dir")
+            return "cache.dir";
         return std::string{ flag };
     };
 
@@ -565,6 +575,16 @@ ConfigSources parseCliArgs(int argc,
         if (arg == "--json")
         {
             s.cli_overrides["output.format"] = "json";
+            continue;
+        }
+        if (arg == "--cache")
+        {
+            s.cli_overrides["cache.enabled"] = "true";
+            continue;
+        }
+        if (arg == "--no-cache")
+        {
+            s.cli_overrides["cache.enabled"] = "false";
             continue;
         }
         if (arg == "--help" || arg == "--version")

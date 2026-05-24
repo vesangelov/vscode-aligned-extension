@@ -53,7 +53,11 @@ if(BUILD_CLI AND NOT EMSCRIPTEN)
     # Static library hosting CLI building blocks (config loader, etc.). The
     # eventual `struct-align-cli` executable links this; tests link it too.
     if(EXISTS "${CMAKE_SOURCE_DIR}/src/cli/config_loader.cpp")
-        add_library(struct-align-cli-lib STATIC src/cli/config_loader.cpp)
+        set(STRUCT_ALIGN_CLI_LIB_SOURCES src/cli/config_loader.cpp)
+        if(EXISTS "${CMAKE_SOURCE_DIR}/src/cli/parse_cache.cpp")
+            list(APPEND STRUCT_ALIGN_CLI_LIB_SOURCES src/cli/parse_cache.cpp)
+        endif()
+        add_library(struct-align-cli-lib STATIC ${STRUCT_ALIGN_CLI_LIB_SOURCES})
         target_include_directories(struct-align-cli-lib PUBLIC src)
         target_link_libraries(struct-align-cli-lib
             PUBLIC  struct-align-core
@@ -140,6 +144,15 @@ if(BUILD_TESTS)
             PRIVATE struct-align-cli-lib GTest::gtest_main)
         include(GoogleTest)
         gtest_discover_tests(config_loader_tests)
+    endif()
+
+    if(TARGET struct-align-cli-lib
+       AND EXISTS "${CMAKE_SOURCE_DIR}/test/cli/test_parse_cache.cpp")
+        add_executable(parse_cache_tests test/cli/test_parse_cache.cpp)
+        target_link_libraries(parse_cache_tests
+            PRIVATE struct-align-cli-lib GTest::gtest_main)
+        include(GoogleTest)
+        gtest_discover_tests(parse_cache_tests)
     endif()
 
     # Parser tests (Stage 1, 2, 3, 4 as they ship). Header-only — link only

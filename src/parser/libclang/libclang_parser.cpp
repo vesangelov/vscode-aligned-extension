@@ -697,6 +697,39 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
     // ─── Diagnostics from clang itself (parse errors, etc.) ────────────────
     collectClangDiagnostics(tu, path.string(), result);
 
+    // ─── Inclusions (for cache invalidation in parse_cache.hpp) ────────────
+    if (options.out_inclusions != nullptr)
+    {
+        options.out_inclusions->clear();
+        struct InclusionsCtx
+        {
+            std::vector<fs::path>* out;
+            std::string self_canonical;
+        };
+        std::error_code inc_ec;
+        InclusionsCtx ctx{ options.out_inclusions, fs::weakly_canonical(path, inc_ec).string() };
+        clang_getInclusions(
+            tu,
+            [](CXFile included_file,
+               CXSourceLocation* /*inclusion_stack*/,
+               unsigned /*include_len*/,
+               CXClientData data)
+            {
+                auto* c = static_cast<InclusionsCtx*>(data);
+                CxStr name(clang_getFileName(included_file));
+                const std::string s = name.str();
+                if (s.empty())
+                    return;
+                std::error_code lec;
+                const std::string canonical = fs::weakly_canonical(s, lec).string();
+                // Skip the input file itself — caller already tracks its mtime.
+                if (canonical == c->self_canonical)
+                    return;
+                c->out->emplace_back(canonical);
+            },
+            &ctx);
+    }
+
     // ─── Walk the AST, collect struct/class/union ──────────────────────────
     VisitorState state;
     state.filename = path.string();

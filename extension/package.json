@@ -5,8 +5,22 @@
     "version": "1.0.0",
     "publisher": "struct-align",
     "license": "MIT",
+    "icon": "icon.png",
+    "homepage": "https://github.com/vesangelov/vscode-aligned-extension#readme",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/vesangelov/vscode-aligned-extension.git",
+        "directory": "extension"
+    },
+    "bugs": {
+        "url": "https://github.com/vesangelov/vscode-aligned-extension/issues"
+    },
     "engines": {
         "vscode": "^1.80.0"
+    },
+    "galleryBanner": {
+        "color": "#181c26",
+        "theme": "dark"
     },
     "categories": [
         "Linters",
@@ -18,7 +32,11 @@
         "struct",
         "padding",
         "alignment",
-        "optimization"
+        "optimization",
+        "layout",
+        "memory",
+        "performance",
+        "libclang"
     ],
     "activationEvents": [
         "onStartupFinished",

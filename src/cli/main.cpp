@@ -6,6 +6,7 @@
 #include "parser/pipeline.hpp"
 
 #include "cli/config_loader.hpp"
+#include "cli/parse_cache.hpp"
 
 #include <cstdlib>
 #include <exception>
@@ -15,6 +16,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #ifdef STRUCT_ALIGN_HAS_LIBCLANG
 #include "parser/libclang/libclang_parser.hpp"
@@ -46,6 +48,9 @@ void printHelp()
                  "  --compile-commands=<p>\n"
                  "                       Path to compile_commands.json (Variant B only)\n"
                  "  --timeout=<sec>      libclang parse timeout (default 5)\n"
+                 "  --cache              Enable disk cache for Variant B JSON output\n"
+                 "  --no-cache           Disable disk cache (overrides config)\n"
+                 "  --cache-dir=<path>   Cache directory (default: OS-specific)\n"
                  "  --help               Print this help and exit\n"
                  "  --version            Print version and exit\n";
 }
@@ -121,8 +126,39 @@ int main(int argc, char** argv)
         ss << f.rdbuf();
         const std::string source = ss.str();
 
+        // Cache key prerequisites — only meaningful for libclang + JSON output
+        // with no pre-pipeline diagnostics (those alter the emitted payload,
+        // so caching it would lose them on the next hit).
+        const bool cache_eligible = config.cache.enabled &&
+                                    config.variant == core::Variant::Libclang &&
+                                    config.output.format == core::OutputFormat::Json &&
+                                    pre_diags.warnings.empty() && pre_diags.errors.empty();
+        std::optional<std::filesystem::path> cache_dir_resolved;
+        std::optional<cli::cache::CacheKey> cache_key;
+        if (cache_eligible)
+        {
+            cli::cache::CacheKey key;
+            key.input = *input_file;
+            if (config.libclang.compile_commands.has_value())
+                key.compile_commands = *config.libclang.compile_commands;
+            key.config_hash = cli::cache::hashConfig(config);
+            key.version_salt = std::string("sa-") + kVersion + ";libclang";
+            cache_key = key;
+            const std::filesystem::path explicit_dir =
+                config.cache.dir.has_value() ? std::filesystem::path(*config.cache.dir)
+                                             : std::filesystem::path{};
+            cache_dir_resolved = cli::cache::resolveCacheDir(explicit_dir);
+
+            if (auto hit = cli::cache::lookupJson(*cache_dir_resolved, *cache_key); hit)
+            {
+                std::cout << *hit << '\n';
+                return 0;
+            }
+        }
+
         // Run the full pipeline — dispatch on variant.
         core::AnalysisResult result;
+        std::vector<std::filesystem::path> inclusions;
         if (config.variant == core::Variant::Libclang)
         {
 #ifdef STRUCT_ALIGN_HAS_LIBCLANG
@@ -130,6 +166,8 @@ int main(int argc, char** argv)
             if (config.libclang.compile_commands.has_value())
                 opts.compile_commands_path = *config.libclang.compile_commands;
             opts.timeout_seconds = config.libclang.timeout_seconds;
+            if (cache_eligible)
+                opts.out_inclusions = &inclusions;
             result = core::parser::libclang::parseFile(*input_file, config, opts);
 #else
             // Built without Variant B — fall back with a clear diagnostic.
@@ -155,6 +193,16 @@ int main(int argc, char** argv)
             result.warnings.push_back(std::move(w));
         for (auto& e : pre_diags.errors)
             result.errors.push_back(std::move(e));
+
+        // Store cache only on a successful parse so we never cache a partial
+        // or error result. errors.empty() is the success predicate (ADR-0007).
+        if (cache_eligible && result.errors.empty())
+        {
+            const std::string json_out = core::toJson(result);
+            cli::cache::storeJson(*cache_dir_resolved, *cache_key, json_out, inclusions);
+            std::cout << json_out << '\n';
+            return 0;
+        }
 
         return emit(result, config.output.format);
     }
