@@ -34,6 +34,10 @@ mkdir -p extension/wasm
 WASM_OUT_DIR="build-wasm/src/wasm"
 cp -v "${WASM_OUT_DIR}/struct_align.js"   extension/wasm/
 cp -v "${WASM_OUT_DIR}/struct_align.wasm" extension/wasm/
+# Sentinel: tells Node.js 18+ to load struct_align.js as an ES module
+# (Emscripten EXPORT_ES6=1 produces ESM; without this, CommonJS-mode Node
+# refuses to load it via dynamic import() in the extension host).
+printf '{ "type": "module" }\n' > extension/wasm/package.json
 
 # Show size budget delta (ADR-0001: ≤ 500 KB gzipped sum)
 GZ_BYTES=$(cat "${WASM_OUT_DIR}/struct_align.js" "${WASM_OUT_DIR}/struct_align.wasm" | gzip -c | wc -c)

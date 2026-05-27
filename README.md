@@ -11,33 +11,93 @@
 
 ## Why struct padding matters
 
-C and C++ lay out struct fields **in declaration order**. Each field must sit at an offset that is a multiple of its alignment. When the next field needs more alignment than the running offset provides, the compiler inserts **padding bytes** — silent, invisible, and free in CPU terms but costly in memory.
+C and C++ lay out struct fields **in declaration order**. Every field must start at an offset that is a multiple of its alignment requirement. When consecutive fields have mismatched alignments, the compiler silently inserts **padding bytes** to satisfy the constraint. Those bytes are never written and never read — they exist only to keep the next field aligned.
 
-Consider this struct:
-
-```cpp
-struct Order {
-    char     order_type;   // 1 byte
-    double   price;        // 8 bytes
-    uint32_t quantity;     // 4 bytes
-    uint64_t order_id;     // 8 bytes
-};
-```
-
-It looks like 21 bytes of data. The compiler actually allocates **32 bytes** — eleven bytes are padding the developer never wrote. Reorder by alignment (largest first) and the same data fits in **24 bytes**:
+### A concrete example
 
 ```cpp
 struct Order {
-    double   price;
-    uint64_t order_id;
-    uint32_t quantity;
-    char     order_type;
+    char     order_type;   //  1 byte,  align 1
+    double   price;        //  8 bytes, align 8
+    uint32_t quantity;     //  4 bytes, align 4
+    uint64_t order_id;     //  8 bytes, align 8
 };
 ```
 
-That's 25% less memory, with identical functionality. For systems processing millions of records — fintech order books, game ECS components, network packet buffers — this compounds into significant gains in cache efficiency, bandwidth, and cost.
+The data payload is 21 bytes. The compiler allocates **32 bytes**:
 
-`struct-align` finds these wasted bytes automatically.
+```
+Offset  Size  Field
+──────  ────  ─────────────────────────
+  0      1    order_type  (char)
+  1      7    ░░░░░░░ padding ░░░░░░░    ← 7 bytes wasted: price needs align 8
+  8      8    price       (double)
+ 16      4    quantity    (uint32_t)
+ 20      4    ░░░░ padding ░░░░           ← 4 bytes wasted: order_id needs align 8
+ 24      8    order_id    (uint64_t)
+──────  ────
+ 32     total  (11 bytes padding, 34%)
+```
+
+Running `struct-align` on this file:
+
+```
+$ struct-align-cli order.hpp
+
+struct-align analysis (x86_64-linux)
+  input: order.hpp
+  variant: lightweight
+
+=== struct Order (32 bytes) ===
+  Alignment: 8
+  Padding:   11 bytes (34.38%)
+
+  ⚡ Suggested reorder saves 8 bytes (32 → 24):
+    price
+    order_id
+    quantity
+    order_type
+```
+
+Apply the suggestion — move largest-alignment fields first:
+
+```cpp
+struct Order {
+    double   price;        //  8 bytes, align 8 — offset  0
+    uint64_t order_id;     //  8 bytes, align 8 — offset  8
+    uint32_t quantity;     //  4 bytes, align 4 — offset 16
+    char     order_type;   //  1 byte,  align 1 — offset 20
+                           //  3 bytes trailing padding (struct size rounds up to align 8)
+};                         //  24 bytes total
+```
+
+```
+Offset  Size  Field
+──────  ────  ─────────────────────────
+  0      8    price       (double)
+  8      8    order_id    (uint64_t)
+ 16      4    quantity    (uint32_t)
+ 20      1    order_type  (char)
+ 21      3    ░░░ padding ░░░            ← 3 bytes unavoidable trailing (align-8 struct)
+──────  ────
+ 24     total  (3 bytes padding, 12.5%)
+```
+
+**8 bytes saved per instance** — a 25% reduction — with identical functionality and zero semantic change.
+
+### Why it compounds
+
+A single struct saving 8 bytes looks trivial. The impact scales with access patterns:
+
+| Scenario | Instances | Savings |
+|---|---|---|
+| In-memory order book | 1 000 000 | 8 MB |
+| Game ECS component | 100 000 | 800 KB |
+| Network packet descriptor | 500 000 | 4 MB |
+
+More importantly, a smaller struct means **more instances per cache line** (64 bytes on x86). With the original 32-byte layout, two `Order`s fill a cache line exactly. With the 24-byte layout, two `Order`s fit with 16 bytes to spare — meaning a tight loop over an array of `Order`s sees fewer cache misses and higher throughput.
+
+`struct-align` finds these wasted bytes automatically, in real time as you type (VSCode extension) or as a CI gate that blocks padding regressions before they land.
 
 ---
 
