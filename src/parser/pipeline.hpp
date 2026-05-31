@@ -85,6 +85,8 @@ inline std::string resolutionKindToString(ResolutionKind k)
         return "custom-cascade";
     case ResolutionKind::CustomRegistry:
         return "custom-registry";
+    case ResolutionKind::Vtable:
+        return "vtable";
     }
     return "primitive";
 }
@@ -210,6 +212,31 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
                               cascade);
         ResolveResult resolved = resolver.resolveAll(fields, scope.name, filename, result);
 
+        // For polymorphic structs (any virtual method ⇒ compiler injects a
+        // vtable pointer at offset 0; ADR-0012 §"Virtual methods"). We
+        // synthesise that pointer as a normal FieldInfo so the layout
+        // engine accounts for its 4/8 bytes and the optimizer keeps it
+        // pinned at position 0. Real fields keep their declaration order
+        // but their original_index shifts by 1.
+        if (fields.is_polymorphic)
+        {
+            FieldInfo vptr;
+            vptr.name = "__vtable_ptr";
+            vptr.type = PrimitiveType::POINTER;
+            vptr.type_info = getTypeInfo(PrimitiveType::POINTER, config.platform);
+            vptr.original_index = 0;
+            vptr.is_pinned = true;
+
+            ResolvedField vptr_rf;
+            vptr_rf.info = vptr;
+            vptr_rf.kind = ResolutionKind::Vtable;
+            vptr_rf.source_line = scope.source_line;
+
+            for (auto& rf : resolved.fields)
+                rf.info.original_index += 1;
+            resolved.fields.insert(resolved.fields.begin(), std::move(vptr_rf));
+        }
+
         // Build FieldInfo list for the layout engine.
         std::vector<FieldInfo> fi_list;
         fi_list.reserve(resolved.fields.size());
@@ -221,10 +248,11 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
 
         // Decide whether to compute the optimized layout. Per ADR-0010 /
         // ADR-0012, several conditions exclude a struct from optimization.
-        const bool exclude_optimization = fields.has_bitfield || fields.is_polymorphic ||
-                                          resolved.has_unknown_type || scope.has_inheritance ||
-                                          scope.is_pragma_packed || scope.is_attribute_packed ||
-                                          scope.has_preprocessor_in_body;
+        // `is_polymorphic` USED to be in this list; v1.x now models the
+        // vtable pointer so polymorphic structs are optimizable again.
+        const bool exclude_optimization =
+            fields.has_bitfield || resolved.has_unknown_type || scope.has_inheritance ||
+            scope.is_pragma_packed || scope.is_attribute_packed || scope.has_preprocessor_in_body;
 
         // Assemble StructAnalysis.
         core::StructAnalysis sa;

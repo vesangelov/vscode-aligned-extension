@@ -520,14 +520,41 @@ void collectClangDiagnostics(CXTranslationUnit tu,
     }
 }
 
+// For polymorphic structs the C++ ABI puts a vtable pointer at offset 0
+// (ADR-0012). libclang reports the *real* fields with offsets that already
+// skip past it but never enumerates the vptr itself. We synthesise a
+// matching FieldData so downstream layout/optimisation math is honest.
+// Total size + alignment from libclang already include the vtable, so we
+// do NOT bump them here.
+void injectVtableIfPolymorphic(StructData& sd, TargetPlatform platform)
+{
+    if (!sd.is_polymorphic)
+        return;
+    const TypeInfo ptr = getTypeInfo(PrimitiveType::POINTER, platform);
+    FieldData v{};
+    v.name = "__vtable_ptr";
+    v.type_spelling = "void*";
+    v.size = ptr.size;
+    v.alignment = ptr.alignment;
+    v.offset = 0;
+    v.source_line = sd.source_line;
+    v.is_bitfield = false;
+    v.primitive_kind = PrimitiveType::POINTER;
+    sd.fields.insert(sd.fields.begin(), std::move(v));
+}
+
 void applyOptimisation(const StructData& sd, core::StructAnalysis& sa, const core::Config& cfg)
 {
-    const bool exclude = sd.has_bitfield || sd.has_virtual || sd.is_polymorphic ||
-                         sd.has_inheritance || sd.is_anonymous_or_union;
+    // `is_polymorphic` no longer excludes — v1.x models the vtable as a
+    // pinned field synthesised before this point (ADR-0012).
+    const bool exclude = sd.has_bitfield || sd.has_inheritance || sd.is_anonymous_or_union;
     if (exclude)
         return;
 
     // Build FieldInfo list for the layout engine (already-resolved sizes).
+    // For polymorphic structs sd.fields[0] is the synthesised vtable entry
+    // (see injectVtableIfPolymorphic below); flag it pinned so the optimizer
+    // never moves it off offset 0.
     std::vector<FieldInfo> fi;
     fi.reserve(sd.fields.size());
     for (std::size_t i = 0; i < sd.fields.size(); ++i)
@@ -538,6 +565,7 @@ void applyOptimisation(const StructData& sd, core::StructAnalysis& sa, const cor
         info.type = f.primitive_kind;
         info.type_info = { f.size, f.alignment };
         info.original_index = i;
+        info.is_pinned = (sd.is_polymorphic && i == 0 && f.name == "__vtable_ptr");
         fi.push_back(std::move(info));
     }
 
@@ -571,7 +599,9 @@ void applyOptimisation(const StructData& sd, core::StructAnalysis& sa, const cor
         core::EmittedFieldLayout efl;
         efl.name = f.name;
         efl.type = std::string(toString(f.type));
-        efl.kind = "primitive";
+        // Vtable kept its name through the optimizer (it's pinned), so the
+        // name check is a reliable distinguisher.
+        efl.kind = (f.name == "__vtable_ptr") ? "vtable" : "primitive";
         efl.size = f.size;
         efl.alignment = f.alignment;
         efl.offset = f.offset;
@@ -738,8 +768,13 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
     clang_visitChildren(root, topLevelVisitor, &state);
 
     // ─── Build StructAnalysis for each ─────────────────────────────────────
-    for (const auto& sd : state.structs)
+    for (auto& sd : state.structs)
     {
+        // Synthesise the vtable pointer for polymorphic structs *before*
+        // we build layouts so both `sa.original` and the optimizer see a
+        // consistent field list (ADR-0012).
+        injectVtableIfPolymorphic(sd, config.platform);
+
         core::StructAnalysis sa;
         sa.name = sd.name;
         if (!sd.qualified_name.empty() && sd.qualified_name != sd.name)
@@ -749,6 +784,13 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
         sa.source_location.line = sd.source_line;
         sa.source_location.column = sd.source_column;
         sa.original = buildLayout(sd);
+        // buildLayout marks every field as "primitive"; relabel the
+        // synthetic vtable so JSON consumers can recognise it.
+        if (sd.is_polymorphic && !sa.original.fields.empty() &&
+            sa.original.fields.front().name == "__vtable_ptr")
+        {
+            sa.original.fields.front().kind = "vtable";
+        }
 
         // Per-struct diagnostics that mirror Variant A behaviour.
         if (sd.has_bitfield)
@@ -759,12 +801,13 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
                          path.string(),
                          sd.source_line));
         if (sd.is_polymorphic)
-            result.warnings.push_back(
-                makeDiag(core::diag::VIRTUAL_METHOD_DETECTED,
-                         core::Severity::Warning,
-                         "struct '" + sd.name + "' is polymorphic; reorder suppressed",
-                         path.string(),
-                         sd.source_line));
+            result.warnings.push_back(makeDiag(
+                core::diag::VIRTUAL_METHOD_DETECTED,
+                core::Severity::Warning,
+                "struct '" + sd.name +
+                    "' is polymorphic; layout includes a synthesised vtable pointer at offset 0",
+                path.string(),
+                sd.source_line));
         if (sd.has_inheritance)
             result.warnings.push_back(
                 makeDiag(core::diag::INHERITANCE_IGNORED,

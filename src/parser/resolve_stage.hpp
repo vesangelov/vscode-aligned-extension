@@ -41,7 +41,12 @@ enum class ResolutionKind : std::uint8_t
     CustomAnnotated,
     CustomStdlib,
     CustomCascade,
-    CustomRegistry
+    CustomRegistry,
+
+    // Synthetic vtable pointer of a polymorphic struct (ADR-0012). Carries
+    // pointer size + alignment for the target platform; pinned at offset 0
+    // because the C++ ABI guarantees that placement.
+    Vtable
 };
 
 struct ResolvedField

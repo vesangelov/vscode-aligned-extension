@@ -260,7 +260,8 @@ private:
                     result_.is_polymorphic = true;
                     pushWarn(core::diag::VIRTUAL_METHOD_DETECTED,
                              "Struct '" + scope_.name +
-                                 "' is polymorphic; vtable pointer not modeled in v1.0",
+                                 "' is polymorphic; layout includes a synthesized "
+                                 "vtable pointer at offset 0 (ADR-0012)",
                              start_line);
                 }
                 return;

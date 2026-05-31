@@ -36,10 +36,19 @@ inline OptimizationResult optimizeLayout(const std::string& struct_name,
     // 3. Sort by alignment desc, then size desc. Stable sort preserves the
     //    original order for equally-aligned/sized fields, which keeps the
     //    diff minimal and the suggested reorder predictable.
+    //
+    //    Pinned fields (vtable pointer, base-class subobject) must stay first
+    //    in their original order — the C++ ABI puts them there and we can't
+    //    move them. Pinned beats unpinned outright; pinned-vs-pinned falls
+    //    back to original_index.
     std::stable_sort(result.optimized_fields.begin(),
                      result.optimized_fields.end(),
                      [](const FieldInfo& a, const FieldInfo& b)
                      {
+                         if (a.is_pinned != b.is_pinned)
+                             return a.is_pinned;
+                         if (a.is_pinned)
+                             return a.original_index < b.original_index;
                          if (a.type_info.alignment != b.type_info.alignment)
                              return a.type_info.alignment > b.type_info.alignment;
                          return a.type_info.size > b.type_info.size;

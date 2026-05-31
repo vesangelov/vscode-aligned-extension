@@ -57,6 +57,14 @@ struct FieldInfo
     PrimitiveType type;         // field type tag
     TypeInfo type_info;         // size + alignment (may come from a custom resolver)
     std::size_t original_index; // position in the original declaration
+
+    // Fields marked `is_pinned` keep their original-order position at the
+    // front of the struct and are NOT moved by the optimizer. Used for:
+    //   * the synthetic vtable pointer of polymorphic structs (ADR-0012),
+    //   * base-class subobjects in single-inheritance models (v1.x).
+    // Optimizer contract: all pinned fields appear before any unpinned field
+    // in the input order; this matches how C++ ABIs lay them out.
+    bool is_pinned = false;
 };
 
 constexpr std::string_view toString(PrimitiveType type)

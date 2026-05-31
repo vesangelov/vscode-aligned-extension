@@ -419,3 +419,55 @@ TEST_P(LayoutByPlatform, OptimizeDivergent_PointerOrdering)
         EXPECT_EQ(result.bytes_saved, 8u);
     }
 }
+
+// Pinned-field contract (ADR-0012): fields marked is_pinned MUST keep their
+// original-order position at the front of the optimized layout. Models the
+// synthetic vtable pointer of polymorphic structs.
+TEST_P(LayoutByPlatform, Optimize_PinnedFieldStaysFirst)
+{
+    FieldInfo vptr = makeField("__vtable_ptr", PrimitiveType::POINTER, platform(), 0);
+    vptr.is_pinned = true;
+    std::vector<FieldInfo> fields = {
+        vptr,
+        makeField("flag", PrimitiveType::CHAR, platform(), 1),
+        makeField("ts", PrimitiveType::DOUBLE, platform(), 2),
+        makeField("cnt", PrimitiveType::INT, platform(), 3),
+    };
+    auto result = optimizeLayout("Renderer", fields, platform());
+
+    ASSERT_FALSE(result.optimized_fields.empty());
+    // The vtable pointer must be first regardless of alignment ordering on
+    // the rest of the fields.
+    EXPECT_EQ(result.optimized_fields.front().name, "__vtable_ptr");
+
+    // Of the remaining fields, double > int > char by alignment, so the
+    // post-vptr order on 64-bit is ts, cnt, flag.
+    if (platform() != TargetPlatform::X86_32)
+    {
+        ASSERT_EQ(result.optimized_fields.size(), 4u);
+        EXPECT_EQ(result.optimized_fields[1].name, "ts");
+        EXPECT_EQ(result.optimized_fields[2].name, "cnt");
+        EXPECT_EQ(result.optimized_fields[3].name, "flag");
+    }
+}
+
+// Multiple pinned fields keep their *relative original order* — needed for
+// the future inheritance feature (base-class subobject layout).
+TEST_P(LayoutByPlatform, Optimize_MultiplePinnedKeepRelativeOrder)
+{
+    FieldInfo base = makeField("__base", PrimitiveType::POINTER, platform(), 0);
+    base.is_pinned = true;
+    FieldInfo vptr = makeField("__vtable_ptr", PrimitiveType::POINTER, platform(), 1);
+    vptr.is_pinned = true;
+    std::vector<FieldInfo> fields = {
+        base,
+        vptr,
+        makeField("flag", PrimitiveType::CHAR, platform(), 2),
+        makeField("ts", PrimitiveType::DOUBLE, platform(), 3),
+    };
+    auto result = optimizeLayout("Derived", fields, platform());
+
+    ASSERT_GE(result.optimized_fields.size(), 2u);
+    EXPECT_EQ(result.optimized_fields[0].name, "__base");
+    EXPECT_EQ(result.optimized_fields[1].name, "__vtable_ptr");
+}

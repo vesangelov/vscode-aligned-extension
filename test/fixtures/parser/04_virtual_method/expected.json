@@ -7,8 +7,8 @@
     },
     "platform": "x86_64-linux",
     "input": {
-        "file": "test/fixtures/parser/04_virtual_method//input.hpp",
-        "analyzed_at": "2026-05-12T19:02:29Z"
+        "file": "test/fixtures/parser/04_virtual_method/input.hpp",
+        "analyzed_at": "2026-05-31T11:22:10Z"
     },
     "structs": [
         {
@@ -16,27 +16,38 @@
             "qualified_name": null,
             "kind": "struct",
             "source_location": {
-                "file": "test/fixtures/parser/04_virtual_method//input.hpp",
+                "file": "test/fixtures/parser/04_virtual_method/input.hpp",
                 "line": 1,
                 "column": 0
             },
             "original": {
-                "total_size": 8,
-                "total_alignment": 4,
+                "total_size": 16,
+                "total_alignment": 8,
                 "total_padding": 0,
-                "useful_data_size": 8,
+                "useful_data_size": 16,
                 "padding_percentage": 0.0,
                 "trailing_padding": 0,
                 "fields": [
+                    {
+                        "name": "__vtable_ptr",
+                        "type": "void*",
+                        "kind": "vtable",
+                        "size": 8,
+                        "alignment": 8,
+                        "offset": 0,
+                        "padding_before": 0,
+                        "original_index": 0,
+                        "source_line": 1
+                    },
                     {
                         "name": "x",
                         "type": "int",
                         "kind": "primitive",
                         "size": 4,
                         "alignment": 4,
-                        "offset": 0,
+                        "offset": 8,
                         "padding_before": 0,
-                        "original_index": 0,
+                        "original_index": 1,
                         "source_line": 2
                     },
                     {
@@ -45,16 +56,16 @@
                         "kind": "primitive",
                         "size": 4,
                         "alignment": 4,
-                        "offset": 4,
+                        "offset": 12,
                         "padding_before": 0,
-                        "original_index": 1,
+                        "original_index": 2,
                         "source_line": 4
                     }
                 ]
             },
             "optimized": null,
             "bytes_saved": null,
-            "is_already_optimal": false,
+            "is_already_optimal": true,
             "suggested_order": null
         }
     ],
@@ -62,9 +73,9 @@
         {
             "code": "VIRTUAL_METHOD_DETECTED",
             "severity": "warning",
-            "message": "Struct 'Polymorphic' is polymorphic; vtable pointer not modeled in v1.0",
+            "message": "Struct 'Polymorphic' is polymorphic; layout includes a synthesized vtable pointer at offset 0 (ADR-0012)",
             "location": {
-                "file": "test/fixtures/parser/04_virtual_method//input.hpp",
+                "file": "test/fixtures/parser/04_virtual_method/input.hpp",
                 "line": 3,
                 "column": 0
             },

@@ -6,6 +6,23 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Added
+
+- **Polymorphic struct optimization** — virtual-method-bearing structs now get
+  full layout analysis with a synthetic `__vtable_ptr` field at offset 0
+  (8 bytes on 64-bit, 4 bytes on 32-bit). The optimizer keeps the vtable
+  pinned at position 0 while reordering the rest by alignment. Closes the
+  correctness gap from v1.0 where polymorphic structs were detected but
+  silently excluded from optimization (ADR-0012 §"Virtual methods").
+- New JSON `kind: "vtable"` for the synthetic field so consumers can render
+  it distinctly from real fields.
+
+### Changed
+
+- `VIRTUAL_METHOD_DETECTED` warning message now reflects that the vtable
+  pointer **is** modeled (previously said "not modeled in v1.0").
+
+
 ## [1.0.0] — 2026-05-24
 
 Initial public release.

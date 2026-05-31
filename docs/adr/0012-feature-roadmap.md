@@ -76,7 +76,12 @@ Multiple/virtual inheritance and EBO require non-linear field placement and base
 This was a **correctness gap** in the v1.0 plan: the original ADR-0010 silently skipped all methods, including virtual ones, and produced layouts that ignored the implicit vtable pointer. Detection was promoted into v1.0 as a critical fix.
 
 - **v1.0**: `virtual` keyword on any method → emit `VIRTUAL_METHOD_DETECTED` warning, struct excluded from optimization. Honest model: we know the layout is wrong; we say so.
-- **v1.x**: model the vtable pointer — 8 bytes (or `pointer-size` per platform) at offset 0, alignment matches pointer alignment. With this, polymorphic structs become optimizable again.
+- **v1.x** *(shipped)*: model the vtable pointer — `pointer-size` bytes at offset 0, alignment matches pointer alignment. Implementation:
+  - Both Variant A (lightweight) and Variant B (libclang) synthesise a `__vtable_ptr` field for polymorphic structs and prepend it to the field list before layout/optimization runs.
+  - `FieldInfo::is_pinned` flag tells the optimizer "this field stays at its original-order position." Multiple pinned fields keep their relative order (forward-compatible with the single-inheritance feature below).
+  - The emitted layout reports the synthetic field with `kind: "vtable"` so JSON consumers can render it distinctly from real fields.
+  - `is_polymorphic` is no longer in the optimization-exclude list — polymorphic structs get full reorder suggestions like any other struct, with the vtable pinned to offset 0.
+  - `VIRTUAL_METHOD_DETECTED` warning text updated to reflect that the vtable IS now modeled.
 
 ### `#pragma pack` and packed attribute
 
