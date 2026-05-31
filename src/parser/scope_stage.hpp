@@ -26,6 +26,15 @@
 namespace core::parser
 {
 
+// One entry per name in a class's base specifier list. v1.x models only the
+// single-non-virtual case; the other flags exist so we can recognise (and
+// politely refuse) the multi/virtual cases that ADR-0012 defers to v2.0.
+struct BaseClassRef
+{
+    std::string name;        // base class identifier as written (unqualified)
+    bool is_virtual = false; // true for `: virtual public Base`
+};
+
 struct ScopeInfo
 {
     enum class Kind : std::uint8_t
@@ -39,10 +48,12 @@ struct ScopeInfo
     std::string qualified_name; // "ns::Outer::Inner" form (empty if anonymous)
     Kind kind = Kind::Struct;
     bool is_anonymous = false;
-    bool has_inheritance = false;
+    bool has_inheritance = false; // !bases.empty(); kept for back-compat
     bool is_pragma_packed = false;
     bool is_attribute_packed = false;
     bool has_preprocessor_in_body = false;
+
+    std::vector<BaseClassRef> bases; // parsed base class list (v1.x ADR-0012)
 
     std::size_t source_line = 0; // 1-based line of opening keyword
     std::size_t body_start = 0;  // byte offset of `{`
@@ -618,11 +629,49 @@ private:
         }
 
         bool has_inheritance = false;
+        std::vector<BaseClassRef> bases;
         if (!atEnd() && peek().text == ":")
         {
             has_inheritance = true;
+            advance(); // consume ':'
+
+            // Parse comma-separated base specifiers up to '{' or ';'.
+            // Each base looks like: [virtual] [access] [virtual] Qualified::Name
+            // We capture the last identifier of the qualified name and an
+            // `is_virtual` flag if `virtual` appears anywhere before the name.
             while (!atEnd() && peek().text != "{" && peek().text != ";")
-                advance();
+            {
+                BaseClassRef ref;
+                std::string last_id;
+                int template_depth = 0;
+                while (!atEnd() && peek().text != "," && peek().text != "{" && peek().text != ";")
+                {
+                    const auto& t = peek();
+                    // Track template-arg nesting so a `,` inside `<...>` doesn't
+                    // split the base list (e.g., `: public Container<int, 4>`).
+                    if (t.text == "<")
+                        ++template_depth;
+                    else if (t.text == ">" && template_depth > 0)
+                        --template_depth;
+                    else if (template_depth == 0 && t.is_id)
+                    {
+                        if (t.text == "virtual")
+                            ref.is_virtual = true;
+                        else if (t.text != "public" && t.text != "protected" && t.text != "private")
+                            last_id = std::string(t.text);
+                    }
+                    advance();
+                    if (template_depth == 0 && !atEnd() && peek().text == ",")
+                        break;
+                }
+                if (!last_id.empty())
+                {
+                    ref.name = std::move(last_id);
+                    bases.push_back(std::move(ref));
+                }
+                if (!atEnd() && peek().text == ",")
+                    advance(); // consume ',' and parse next base
+            }
         }
 
         if (atEnd())
@@ -672,17 +721,16 @@ private:
         info.qualified_name = buildQualifiedName(name);
         info.is_anonymous = false;
         info.has_inheritance = has_inheritance;
+        info.bases = std::move(bases);
         info.is_pragma_packed = pragma_pack_active_;
         info.is_attribute_packed = packed_attr;
         info.source_line = kw_line;
         info.body_start = body_start;
         info.parent_index = currentParentIndex();
 
-        if (has_inheritance)
-            emitWarn(core::diag::INHERITANCE_IGNORED,
-                     "Base classes of '" + name + "' are not modeled in v1.0",
-                     kw_line,
-                     name);
+        // Inheritance diagnostics are emitted by the pipeline (it has the
+        // cascade lookup needed to differentiate "modeled" from
+        // "unresolvable" from "multi/virtual-unsupported").
         if (info.is_pragma_packed)
             emitWarn(core::diag::PRAGMA_PACK_DETECTED,
                      "Struct '" + name + "' is under #pragma pack; layout may differ from compiler",

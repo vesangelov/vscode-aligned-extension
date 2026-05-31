@@ -314,6 +314,17 @@ struct FieldData
     PrimitiveType primitive_kind;
 };
 
+// One entry per base class on a derived struct (ADR-0012 inheritance).
+// Captured straight from libclang so the v1.x model has authoritative sizes;
+// the in-file cascade is not consulted in Variant B.
+struct BaseSpec
+{
+    std::string name;
+    std::size_t size;
+    std::size_t alignment;
+    bool is_virtual;
+};
+
 struct StructData
 {
     std::string name;
@@ -324,6 +335,7 @@ struct StructData
     std::size_t total_size;
     std::size_t total_alignment;
     std::vector<FieldData> fields;
+    std::vector<BaseSpec> bases;
     bool has_bitfield;
     bool has_virtual;
     bool is_polymorphic;
@@ -437,6 +449,15 @@ CXChildVisitResult fieldVisitor(CXCursor cursor, CXCursor /*parent*/, CXClientDa
     else if (kind == CXCursor_CXXBaseSpecifier)
     {
         sd->has_inheritance = true;
+        BaseSpec bs{};
+        bs.name = toString(clang_getCursorSpelling(cursor));
+        bs.is_virtual = (clang_isVirtualBase(cursor) != 0);
+        const CXType bt = clang_getCursorType(cursor);
+        const long long bsize = clang_Type_getSizeOf(bt);
+        const long long balign = clang_Type_getAlignOf(bt);
+        bs.size = bsize > 0 ? static_cast<std::size_t>(bsize) : 0;
+        bs.alignment = balign > 0 ? static_cast<std::size_t>(balign) : 0;
+        sd->bases.push_back(std::move(bs));
     }
 
     return CXChildVisit_Continue;
@@ -520,6 +541,31 @@ void collectClangDiagnostics(CXTranslationUnit tu,
     }
 }
 
+// For a derived struct with single non-virtual inheritance (ADR-0012 v1.x),
+// synthesise a `__base` field carrying the base's libclang-reported size
+// and alignment. libclang already accounts for the base in field offsets
+// and total_size, so the synthetic field slots in at offset 0 without any
+// adjustment to the other numbers. Multi/virtual/polymorphic-combo cases
+// are left to the exclude-rule + warning path below.
+void injectBaseIfSimpleInheritance(StructData& sd)
+{
+    if (sd.bases.size() != 1 || sd.bases[0].is_virtual || sd.is_polymorphic)
+        return;
+    const BaseSpec& base = sd.bases[0];
+    if (base.size == 0 || base.alignment == 0)
+        return;
+    FieldData b{};
+    b.name = "__base";
+    b.type_spelling = base.name;
+    b.size = base.size;
+    b.alignment = base.alignment;
+    b.offset = 0;
+    b.source_line = sd.source_line;
+    b.is_bitfield = false;
+    b.primitive_kind = PrimitiveType::CUSTOM_TYPE;
+    sd.fields.insert(sd.fields.begin(), std::move(b));
+}
+
 // For polymorphic structs the C++ ABI puts a vtable pointer at offset 0
 // (ADR-0012). libclang reports the *real* fields with offsets that already
 // skip past it but never enumerates the vptr itself. We synthesise a
@@ -546,15 +592,21 @@ void injectVtableIfPolymorphic(StructData& sd, TargetPlatform platform)
 void applyOptimisation(const StructData& sd, core::StructAnalysis& sa, const core::Config& cfg)
 {
     // `is_polymorphic` no longer excludes — v1.x models the vtable as a
-    // pinned field synthesised before this point (ADR-0012).
-    const bool exclude = sd.has_bitfield || sd.has_inheritance || sd.is_anonymous_or_union;
+    // pinned field synthesised before this point. Single non-virtual
+    // inheritance is also optimisable now (synthetic __base field is
+    // injected upstream). Multi/virtual inheritance and polymorphic+
+    // inheritance still exclude — those are v2.0 territory (ADR-0012).
+    const bool inheritance_optimizable =
+        !sd.has_inheritance || (sd.bases.size() == 1 && !sd.bases[0].is_virtual &&
+                                !sd.is_polymorphic && sd.bases[0].size > 0);
+    const bool exclude = sd.has_bitfield || sd.is_anonymous_or_union || !inheritance_optimizable;
     if (exclude)
         return;
 
     // Build FieldInfo list for the layout engine (already-resolved sizes).
-    // For polymorphic structs sd.fields[0] is the synthesised vtable entry
-    // (see injectVtableIfPolymorphic below); flag it pinned so the optimizer
-    // never moves it off offset 0.
+    // sd.fields[0] is the synthesised __base when inheriting, OR the vtable
+    // when polymorphic (mutually exclusive in v1.x); flag whichever is
+    // present as pinned so the optimizer keeps it at offset 0.
     std::vector<FieldInfo> fi;
     fi.reserve(sd.fields.size());
     for (std::size_t i = 0; i < sd.fields.size(); ++i)
@@ -565,7 +617,7 @@ void applyOptimisation(const StructData& sd, core::StructAnalysis& sa, const cor
         info.type = f.primitive_kind;
         info.type_info = { f.size, f.alignment };
         info.original_index = i;
-        info.is_pinned = (sd.is_polymorphic && i == 0 && f.name == "__vtable_ptr");
+        info.is_pinned = (i == 0 && (f.name == "__vtable_ptr" || f.name == "__base"));
         fi.push_back(std::move(info));
     }
 
@@ -599,9 +651,10 @@ void applyOptimisation(const StructData& sd, core::StructAnalysis& sa, const cor
         core::EmittedFieldLayout efl;
         efl.name = f.name;
         efl.type = std::string(toString(f.type));
-        // Vtable kept its name through the optimizer (it's pinned), so the
-        // name check is a reliable distinguisher.
-        efl.kind = (f.name == "__vtable_ptr") ? "vtable" : "primitive";
+        // Synthetic fields kept their names through the optimizer (they're
+        // pinned), so the name check is a reliable distinguisher.
+        efl.kind =
+            (f.name == "__vtable_ptr") ? "vtable" : (f.name == "__base" ? "base" : "primitive");
         efl.size = f.size;
         efl.alignment = f.alignment;
         efl.offset = f.offset;
@@ -770,9 +823,11 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
     // ─── Build StructAnalysis for each ─────────────────────────────────────
     for (auto& sd : state.structs)
     {
-        // Synthesise the vtable pointer for polymorphic structs *before*
-        // we build layouts so both `sa.original` and the optimizer see a
-        // consistent field list (ADR-0012).
+        // Synthesise __base for the (single, non-virtual, non-polymorphic)
+        // inheritance case AND/OR the vtable pointer for polymorphic
+        // structs *before* we build layouts so both `sa.original` and the
+        // optimizer see a consistent field list (ADR-0012).
+        injectBaseIfSimpleInheritance(sd);
         injectVtableIfPolymorphic(sd, config.platform);
 
         core::StructAnalysis sa;
@@ -785,11 +840,14 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
         sa.source_location.column = sd.source_column;
         sa.original = buildLayout(sd);
         // buildLayout marks every field as "primitive"; relabel the
-        // synthetic vtable so JSON consumers can recognise it.
-        if (sd.is_polymorphic && !sa.original.fields.empty() &&
-            sa.original.fields.front().name == "__vtable_ptr")
+        // synthetic vtable / base so JSON consumers can recognise them.
+        if (!sa.original.fields.empty())
         {
-            sa.original.fields.front().kind = "vtable";
+            auto& f0 = sa.original.fields.front();
+            if (f0.name == "__vtable_ptr")
+                f0.kind = "vtable";
+            else if (f0.name == "__base")
+                f0.kind = "base";
         }
 
         // Per-struct diagnostics that mirror Variant A behaviour.
@@ -809,12 +867,27 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
                 path.string(),
                 sd.source_line));
         if (sd.has_inheritance)
-            result.warnings.push_back(
-                makeDiag(core::diag::INHERITANCE_IGNORED,
-                         core::Severity::Warning,
-                         "struct '" + sd.name + "' inherits; reorder of own fields not suggested",
-                         path.string(),
-                         sd.source_line));
+        {
+            const bool is_single_non_virtual = (sd.bases.size() == 1) && !sd.bases[0].is_virtual;
+            if (!is_single_non_virtual || sd.is_polymorphic)
+            {
+                std::string msg = "Struct '" + sd.name + "' uses ";
+                if (sd.bases.size() > 1)
+                    msg += "multiple inheritance";
+                else if (!sd.bases.empty() && sd.bases[0].is_virtual)
+                    msg += "virtual inheritance";
+                else
+                    msg += "polymorphism combined with inheritance";
+                msg += " — layout not modeled (ADR-0012 v2.0)";
+                result.warnings.push_back(makeDiag(core::diag::INHERITANCE_UNSUPPORTED,
+                                                   core::Severity::Warning,
+                                                   std::move(msg),
+                                                   path.string(),
+                                                   sd.source_line));
+            }
+            // Single non-virtual, non-polymorphic: modeled silently — the
+            // synthetic __base field in the JSON is the user-facing signal.
+        }
 
         applyOptimisation(sd, sa, config);
         result.structs.push_back(std::move(sa));

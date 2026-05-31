@@ -54,6 +54,16 @@ inline constexpr std::string_view UNKNOWN_TYPE = "UNKNOWN_TYPE";
 inline constexpr std::string_view UNSUPPORTED_FEATURE = "UNSUPPORTED_FEATURE";
 inline constexpr std::string_view BITFIELD_DETECTED = "BITFIELD_DETECTED";
 inline constexpr std::string_view INHERITANCE_IGNORED = "INHERITANCE_IGNORED";
+
+// Emitted when a single non-virtual base IS modeled but the base's layout
+// could not be found in the in-file cascade — usually because the base is
+// declared in another translation unit. Falls back to "no optimization".
+inline constexpr std::string_view INHERITANCE_UNRESOLVABLE = "INHERITANCE_UNRESOLVABLE";
+
+// Emitted for multiple or virtual inheritance, or for the polymorphic-derived
+// + inheritance combo — these need v2.0's non-linear layout algo
+// (ADR-0012 §"Inheritance").
+inline constexpr std::string_view INHERITANCE_UNSUPPORTED = "INHERITANCE_UNSUPPORTED";
 inline constexpr std::string_view VIRTUAL_METHOD_DETECTED = "VIRTUAL_METHOD_DETECTED";
 inline constexpr std::string_view STRUCT_PACKING_ENFORCED = "STRUCT_PACKING_ENFORCED";
 inline constexpr std::string_view PRAGMA_PACK_DETECTED = "PRAGMA_PACK_DETECTED";

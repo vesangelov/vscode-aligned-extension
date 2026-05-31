@@ -205,24 +205,43 @@ TEST(ScopeStage, NamedUnion_WarnsAndSkips)
 
 // ─── Inheritance ─────────────────────────────────────────────────────────────
 
-TEST(ScopeStage, Inheritance_Warning_StillEmitted)
+// v1.x: scope_stage now captures base specifiers into ScopeInfo::bases
+// instead of warning. The pipeline owns the modeled-vs-unsupported decision
+// and emits the user-facing INHERITANCE_* diagnostics.
+TEST(ScopeStage, Inheritance_PopulatesBases)
 {
     ScopeCase c;
-    c.run("struct Base {}; struct Derived : Base { int y; };");
+    c.run("struct Base {}; struct Derived : public Base { int y; };");
     ASSERT_EQ(c.result.scopes.size(), 2u);
     EXPECT_EQ(c.result.scopes[0].name, "Base");
     EXPECT_EQ(c.result.scopes[1].name, "Derived");
     EXPECT_TRUE(c.result.scopes[1].has_inheritance);
     EXPECT_FALSE(c.result.scopes[0].has_inheritance);
-    EXPECT_TRUE(hasDiagWithCode(c.diags.warnings, "INHERITANCE_IGNORED"));
+    ASSERT_EQ(c.result.scopes[1].bases.size(), 1u);
+    EXPECT_EQ(c.result.scopes[1].bases[0].name, "Base");
+    EXPECT_FALSE(c.result.scopes[1].bases[0].is_virtual);
 }
 
-TEST(ScopeStage, MultipleBases_DetectedAsInheritance)
+TEST(ScopeStage, MultipleBases_AllCaptured)
 {
     ScopeCase c;
-    c.run("struct D : A, B, C { int x; };");
+    c.run("struct D : A, public B, protected C { int x; };");
     ASSERT_EQ(c.result.scopes.size(), 1u);
     EXPECT_TRUE(c.result.scopes[0].has_inheritance);
+    ASSERT_EQ(c.result.scopes[0].bases.size(), 3u);
+    EXPECT_EQ(c.result.scopes[0].bases[0].name, "A");
+    EXPECT_EQ(c.result.scopes[0].bases[1].name, "B");
+    EXPECT_EQ(c.result.scopes[0].bases[2].name, "C");
+}
+
+TEST(ScopeStage, VirtualInheritance_FlagsBase)
+{
+    ScopeCase c;
+    c.run("struct D : virtual public V { int x; };");
+    ASSERT_EQ(c.result.scopes.size(), 1u);
+    ASSERT_EQ(c.result.scopes[0].bases.size(), 1u);
+    EXPECT_EQ(c.result.scopes[0].bases[0].name, "V");
+    EXPECT_TRUE(c.result.scopes[0].bases[0].is_virtual);
 }
 
 // ─── Pragma pack ─────────────────────────────────────────────────────────────

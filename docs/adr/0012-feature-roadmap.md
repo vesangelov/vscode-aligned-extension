@@ -71,6 +71,19 @@ Single non-virtual inheritance is the common real-world case. v1.x models it via
 
 Multiple/virtual inheritance and EBO require non-linear field placement and base-class merging. v2.0 territory — these change the layout algorithm fundamentally.
 
+**v1.x implementation status (shipped):**
+
+- `ScopeInfo::bases` (Variant A) and `StructData::bases` (Variant B) capture every base's name + `is_virtual` flag at parse time.
+- The pipeline synthesises a pinned `__base` field at offset 0 carrying the base's size + alignment. Variant A reads those from the in-file cascade; Variant B reads them straight from libclang's `clang_Type_getSizeOf` on the base spec cursor.
+- The optimizer's `is_pinned` mechanism (introduced for the vtable feature) is reused unchanged — base, then vtable (when both apply, currently mutually-exclusive per the table below), then alignment-sorted own fields.
+- Three buckets, three diagnostic codes:
+  | Case | Outcome | Diagnostic |
+  |---|---|---|
+  | Single non-virtual base, base resolvable, derived NOT polymorphic | **Modeled**: `__base` field, optimisation enabled | (silent — JSON `kind: "base"` is the signal) |
+  | Single non-virtual base, base NOT resolvable (cascade miss in Variant A) | Excluded from optimisation | `INHERITANCE_UNRESOLVABLE` |
+  | Multiple inheritance, virtual inheritance, or polymorphism + inheritance | Excluded from optimisation | `INHERITANCE_UNSUPPORTED` |
+- The "polymorphism + inheritance" combo is deferred because the C++ ABI rules for where the vtable lands relative to the base subobject (replace vs. add) are themselves a sub-algorithm.
+
 ### Virtual methods (vtable pointer)
 
 This was a **correctness gap** in the v1.0 plan: the original ADR-0010 silently skipped all methods, including virtual ones, and produced layouts that ignored the implicit vtable pointer. Detection was promoted into v1.0 as a critical fix.

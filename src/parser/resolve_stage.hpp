@@ -46,7 +46,13 @@ enum class ResolutionKind : std::uint8_t
     // Synthetic vtable pointer of a polymorphic struct (ADR-0012). Carries
     // pointer size + alignment for the target platform; pinned at offset 0
     // because the C++ ABI guarantees that placement.
-    Vtable
+    Vtable,
+
+    // Synthetic base-class subobject of a derived struct (ADR-0012 single
+    // non-virtual inheritance). Size + alignment come from the in-file
+    // cascade lookup of the base's earlier-analyzed layout. Pinned so the
+    // optimizer keeps it at offset 0, matching the C++ ABI.
+    Base
 };
 
 struct ResolvedField

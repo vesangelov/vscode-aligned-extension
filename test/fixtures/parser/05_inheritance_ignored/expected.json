@@ -7,8 +7,8 @@
     },
     "platform": "x86_64-linux",
     "input": {
-        "file": "test/fixtures/parser/05_inheritance_ignored//input.hpp",
-        "analyzed_at": "2026-05-12T19:02:29Z"
+        "file": "test/fixtures/parser/05_inheritance_ignored/input.hpp",
+        "analyzed_at": "2026-05-31T20:02:29Z"
     },
     "structs": [
         {
@@ -16,7 +16,7 @@
             "qualified_name": null,
             "kind": "struct",
             "source_location": {
-                "file": "test/fixtures/parser/05_inheritance_ignored//input.hpp",
+                "file": "test/fixtures/parser/05_inheritance_ignored/input.hpp",
                 "line": 1,
                 "column": 0
             },
@@ -51,27 +51,38 @@
             "qualified_name": null,
             "kind": "struct",
             "source_location": {
-                "file": "test/fixtures/parser/05_inheritance_ignored//input.hpp",
+                "file": "test/fixtures/parser/05_inheritance_ignored/input.hpp",
                 "line": 5,
                 "column": 0
             },
             "original": {
-                "total_size": 16,
+                "total_size": 24,
                 "total_alignment": 8,
-                "total_padding": 7,
-                "useful_data_size": 9,
-                "padding_percentage": 43.75,
+                "total_padding": 11,
+                "useful_data_size": 13,
+                "padding_percentage": 45.83,
                 "trailing_padding": 7,
                 "fields": [
+                    {
+                        "name": "__base",
+                        "type": "custom",
+                        "kind": "base",
+                        "size": 4,
+                        "alignment": 4,
+                        "offset": 0,
+                        "padding_before": 0,
+                        "original_index": 0,
+                        "source_line": 5
+                    },
                     {
                         "name": "y",
                         "type": "double",
                         "kind": "primitive",
                         "size": 8,
                         "alignment": 8,
-                        "offset": 0,
-                        "padding_before": 0,
-                        "original_index": 0,
+                        "offset": 8,
+                        "padding_before": 4,
+                        "original_index": 1,
                         "source_line": 2
                     },
                     {
@@ -80,32 +91,19 @@
                         "kind": "primitive",
                         "size": 1,
                         "alignment": 1,
-                        "offset": 8,
+                        "offset": 16,
                         "padding_before": 0,
-                        "original_index": 1,
+                        "original_index": 2,
                         "source_line": 3
                     }
                 ]
             },
             "optimized": null,
             "bytes_saved": null,
-            "is_already_optimal": false,
+            "is_already_optimal": true,
             "suggested_order": null
         }
     ],
-    "warnings": [
-        {
-            "code": "INHERITANCE_IGNORED",
-            "severity": "warning",
-            "message": "Base classes of 'Derived' are not modeled in v1.0",
-            "location": {
-                "file": "test/fixtures/parser/05_inheritance_ignored//input.hpp",
-                "line": 5,
-                "column": 0
-            },
-            "struct_name": "Derived",
-            "field_name": null
-        }
-    ],
+    "warnings": [],
     "errors": []
 }

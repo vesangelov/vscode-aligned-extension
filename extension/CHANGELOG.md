@@ -14,8 +14,18 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   pinned at position 0 while reordering the rest by alignment. Closes the
   correctness gap from v1.0 where polymorphic structs were detected but
   silently excluded from optimization (ADR-0012 §"Virtual methods").
-- New JSON `kind: "vtable"` for the synthetic field so consumers can render
-  it distinctly from real fields.
+- **Single non-virtual inheritance optimization** — derived structs whose
+  base is resolvable (in-file cascade for Variant A, libclang for Variant B)
+  now show a synthetic `__base` field at offset 0 carrying the base's
+  size and alignment. The optimizer reorders the derived's own fields
+  while keeping the base subobject pinned (ADR-0012 §"Inheritance").
+- New JSON `kind: "vtable"` and `kind: "base"` for synthetic fields so
+  consumers can render them distinctly from real fields.
+- New diagnostic codes:
+  - `INHERITANCE_UNRESOLVABLE` — single non-virtual base that the cascade
+    couldn't find; layout reported without `__base`, optimization excluded.
+  - `INHERITANCE_UNSUPPORTED` — multiple / virtual inheritance, or the
+    polymorphism+inheritance combo; deferred to v2.0.
 
 ### Changed
 

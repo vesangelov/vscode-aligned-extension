@@ -87,6 +87,8 @@ inline std::string resolutionKindToString(ResolutionKind k)
         return "custom-registry";
     case ResolutionKind::Vtable:
         return "vtable";
+    case ResolutionKind::Base:
+        return "base";
     }
     return "primitive";
 }
@@ -212,6 +214,54 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
                               cascade);
         ResolveResult resolved = resolver.resolveAll(fields, scope.name, filename, result);
 
+        // ─── Inheritance modelling (ADR-0012 §"Inheritance") ──────────────
+        // v1.x scope:
+        //   * single non-virtual base, derived NOT polymorphic, base resolvable
+        //     via in-file cascade   → MODEL: prepend a pinned `__base` field.
+        //   * single non-virtual base, base NOT resolvable
+        //                            → warn INHERITANCE_UNRESOLVABLE, exclude.
+        //   * multiple / virtual inheritance, OR derived polymorphic with base
+        //                            → warn INHERITANCE_UNSUPPORTED, exclude.
+        bool base_modeled = false;
+        bool inheritance_unsupported = false;
+        bool inheritance_unresolvable = false;
+        if (scope.has_inheritance)
+        {
+            const bool is_single_non_virtual =
+                (scope.bases.size() == 1) && !scope.bases[0].is_virtual;
+            const bool combo_with_polymorphism = fields.is_polymorphic;
+            if (!is_single_non_virtual || combo_with_polymorphism)
+            {
+                inheritance_unsupported = true;
+            }
+            else
+            {
+                if (auto base = cascade.find(scope.bases[0].name); base.has_value())
+                {
+                    FieldInfo bf;
+                    bf.name = "__base";
+                    bf.type = PrimitiveType::CUSTOM_TYPE;
+                    bf.type_info = { base->first, base->second };
+                    bf.original_index = 0;
+                    bf.is_pinned = true;
+
+                    ResolvedField base_rf;
+                    base_rf.info = bf;
+                    base_rf.kind = ResolutionKind::Base;
+                    base_rf.source_line = scope.source_line;
+
+                    for (auto& rf : resolved.fields)
+                        rf.info.original_index += 1;
+                    resolved.fields.insert(resolved.fields.begin(), std::move(base_rf));
+                    base_modeled = true;
+                }
+                else
+                {
+                    inheritance_unresolvable = true;
+                }
+            }
+        }
+
         // For polymorphic structs (any virtual method ⇒ compiler injects a
         // vtable pointer at offset 0; ADR-0012 §"Virtual methods"). We
         // synthesise that pointer as a normal FieldInfo so the layout
@@ -246,12 +296,49 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
         // Compute the original layout.
         const StructLayout layout = computeLayout(scope.name, fi_list);
 
+        // Emit the inheritance diagnostics now that we know which bucket
+        // this struct fell into.
+        if (inheritance_unsupported)
+        {
+            std::string msg = "Struct '" + scope.name + "' uses ";
+            if (scope.bases.size() > 1)
+                msg += "multiple inheritance";
+            else if (!scope.bases.empty() && scope.bases[0].is_virtual)
+                msg += "virtual inheritance";
+            else
+                msg += "polymorphism combined with inheritance";
+            msg += " — layout not modeled (ADR-0012 v2.0)";
+            core::Diagnostic d;
+            d.code = std::string(core::diag::INHERITANCE_UNSUPPORTED);
+            d.severity = core::Severity::Warning;
+            d.message = std::move(msg);
+            d.location.file = filename;
+            d.location.line = scope.source_line;
+            d.struct_name = scope.name;
+            result.warnings.push_back(std::move(d));
+        }
+        else if (inheritance_unresolvable && !scope.bases.empty())
+        {
+            core::Diagnostic d;
+            d.code = std::string(core::diag::INHERITANCE_UNRESOLVABLE);
+            d.severity = core::Severity::Warning;
+            d.message = "Base class '" + scope.bases[0].name + "' of '" + scope.name +
+                        "' not found in the in-file cascade; layout not modeled";
+            d.location.file = filename;
+            d.location.line = scope.source_line;
+            d.struct_name = scope.name;
+            result.warnings.push_back(std::move(d));
+        }
+
         // Decide whether to compute the optimized layout. Per ADR-0010 /
         // ADR-0012, several conditions exclude a struct from optimization.
         // `is_polymorphic` USED to be in this list; v1.x now models the
         // vtable pointer so polymorphic structs are optimizable again.
+        // Inheritance is now optimizable too — but only when we successfully
+        // modeled the base; unresolvable/unsupported cases stay excluded.
+        const bool inheritance_blocks = scope.has_inheritance && !base_modeled;
         const bool exclude_optimization =
-            fields.has_bitfield || resolved.has_unknown_type || scope.has_inheritance ||
+            fields.has_bitfield || resolved.has_unknown_type || inheritance_blocks ||
             scope.is_pragma_packed || scope.is_attribute_packed || scope.has_preprocessor_in_body;
 
         // Assemble StructAnalysis.
