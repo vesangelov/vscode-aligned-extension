@@ -1,0 +1,74 @@
+{
+    "schema_version": "1.0.0",
+    "generator": {
+        "name": "struct-align-optimizer",
+        "version": "1.0.0",
+        "variant": "lightweight"
+    },
+    "platform": "x86_64-linux",
+    "input": {
+        "file": "test/fixtures/parser/12_union_modeled/input.hpp",
+        "analyzed_at": "2026-06-01T18:01:04Z"
+    },
+    "structs": [
+        {
+            "name": "DataVariant",
+            "qualified_name": null,
+            "kind": "union",
+            "source_location": {
+                "file": "test/fixtures/parser/12_union_modeled/input.hpp",
+                "line": 1,
+                "column": 0
+            },
+            "original": {
+                "total_size": 8,
+                "total_alignment": 8,
+                "total_padding": 0,
+                "useful_data_size": 8,
+                "padding_percentage": 0.0,
+                "trailing_padding": 0,
+                "fields": [
+                    {
+                        "name": "c",
+                        "type": "char",
+                        "kind": "primitive",
+                        "size": 1,
+                        "alignment": 1,
+                        "offset": 0,
+                        "padding_before": 0,
+                        "original_index": 0,
+                        "source_line": 2
+                    },
+                    {
+                        "name": "i",
+                        "type": "int",
+                        "kind": "primitive",
+                        "size": 4,
+                        "alignment": 4,
+                        "offset": 0,
+                        "padding_before": 0,
+                        "original_index": 1,
+                        "source_line": 3
+                    },
+                    {
+                        "name": "d",
+                        "type": "double",
+                        "kind": "primitive",
+                        "size": 8,
+                        "alignment": 8,
+                        "offset": 0,
+                        "padding_before": 0,
+                        "original_index": 2,
+                        "source_line": 4
+                    }
+                ]
+            },
+            "optimized": null,
+            "bytes_saved": null,
+            "is_already_optimal": false,
+            "suggested_order": null
+        }
+    ],
+    "warnings": [],
+    "errors": []
+}

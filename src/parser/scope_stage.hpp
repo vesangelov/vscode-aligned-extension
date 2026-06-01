@@ -705,16 +705,6 @@ private:
             return;
         }
 
-        if (kind == ScopeInfo::Kind::Union)
-        {
-            emitWarn(core::diag::UNSUPPORTED_FEATURE,
-                     "Named union '" + name + "' is not modeled in v1.0",
-                     kw_line,
-                     name);
-            skipBalancedBlock_RestOfBody();
-            return;
-        }
-
         ScopeInfo info;
         info.kind = kind;
         info.name = name;

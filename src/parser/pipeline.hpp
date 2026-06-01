@@ -214,6 +214,36 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
                               cascade);
         ResolveResult resolved = resolver.resolveAll(fields, scope.name, filename, result);
 
+        // ─── Union handling (ADR-0012 v1.x) ──────────────────────────────────
+        // All members share offset 0; no field ordering to change.
+        // Report correct size/alignment; optimized/bytes_saved stay null.
+        if (scope.kind == ScopeInfo::Kind::Union)
+        {
+            std::vector<FieldInfo> fi_list;
+            fi_list.reserve(resolved.fields.size());
+            for (const auto& rf : resolved.fields)
+                fi_list.push_back(rf.info);
+
+            const StructLayout layout = computeUnionLayout(scope.name, fi_list);
+
+            core::StructAnalysis sa;
+            sa.name = scope.name;
+            if (!scope.qualified_name.empty() && scope.qualified_name != scope.name)
+                sa.qualified_name = scope.qualified_name;
+            sa.kind = "union";
+            sa.source_location.file = filename;
+            sa.source_location.line = scope.source_line;
+            sa.source_location.column = 0;
+            sa.original = detail::buildEmittedLayout(layout, resolved);
+
+            analyses[static_cast<std::size_t>(idx)] = std::move(sa);
+
+            cascade.put(scope.name, layout.total_size, layout.total_alignment);
+            if (!scope.qualified_name.empty() && scope.qualified_name != scope.name)
+                cascade.put(scope.qualified_name, layout.total_size, layout.total_alignment);
+            continue;
+        }
+
         // ─── Inheritance modelling (ADR-0012 §"Inheritance") ──────────────
         // v1.x scope:
         //   * single non-virtual base, derived NOT polymorphic, base resolvable

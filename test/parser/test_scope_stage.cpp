@@ -195,12 +195,16 @@ TEST(ScopeStage, AnonymousUnion_WarnsAndSkips)
     EXPECT_TRUE(hasDiagWithCode(c.diags.warnings, "ANONYMOUS_STRUCT"));
 }
 
-TEST(ScopeStage, NamedUnion_WarnsAndSkips)
+// v1.x: named unions are now modeled (not skipped). scope_stage emits a
+// ScopeInfo with Kind::Union; the pipeline computes union layout.
+TEST(ScopeStage, NamedUnion_EmitsScope)
 {
     ScopeCase c;
     c.run("union U { int i; float f; };");
-    EXPECT_TRUE(c.result.scopes.empty());
-    EXPECT_TRUE(hasDiagWithCode(c.diags.warnings, "UNSUPPORTED_FEATURE"));
+    ASSERT_EQ(c.result.scopes.size(), 1u);
+    EXPECT_EQ(c.result.scopes[0].name, "U");
+    EXPECT_EQ(c.result.scopes[0].kind, ScopeInfo::Kind::Union);
+    EXPECT_FALSE(hasDiagWithCode(c.diags.warnings, "UNSUPPORTED_FEATURE"));
 }
 
 // ─── Inheritance ─────────────────────────────────────────────────────────────

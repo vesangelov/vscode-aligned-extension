@@ -75,6 +75,7 @@ inline constexpr std::string_view ANONYMOUS_STRUCT = "ANONYMOUS_STRUCT";
 inline constexpr std::string_view MULTIPLE_DECL_ON_LINE = "MULTIPLE_DECL_ON_LINE";
 inline constexpr std::string_view COMPILE_DB_MISSING = "COMPILE_DB_MISSING";
 inline constexpr std::string_view ANNOTATION_PARSE_ERROR = "ANNOTATION_PARSE_ERROR";
+inline constexpr std::string_view NO_UNIQUE_ADDRESS_DETECTED = "NO_UNIQUE_ADDRESS_DETECTED";
 
 // Info
 inline constexpr std::string_view ANNOTATION_OVERRIDE_USED = "ANNOTATION_OVERRIDE_USED";

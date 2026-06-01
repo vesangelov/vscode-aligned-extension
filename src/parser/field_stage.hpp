@@ -55,6 +55,8 @@ struct FieldsResult
     bool is_polymorphic = false;          // → exclude from optimization (vtable not modeled v1.0)
     bool has_unsupported_feature = false; // template member, auto, decltype, fn-ptr-in-array
 
+    bool has_no_unique_address = false; // → warn once; field still analyzed normally
+
     // Aggregate info counts (emit one info diagnostic per non-zero count)
     std::size_t methods_skipped = 0;
     std::size_t static_fields_skipped = 0;
@@ -268,8 +270,31 @@ private:
             }
         }
 
+        // Detect [[no_unique_address]] — C++20 attribute allowing storage overlap
+        // with empty-type members. v1.x: warn once; field is still analyzed as
+        // a normal field (overlap not modeled — ADR-0012 v2.0).
+        for (std::size_t k = 0; k + 2 < stmt.size(); ++k)
+        {
+            if (stmt[k].text == "[[" && stmt[k + 1].is_id &&
+                stmt[k + 1].text == "no_unique_address" && stmt[k + 2].text == "]]")
+            {
+                if (!result_.has_no_unique_address)
+                {
+                    result_.has_no_unique_address = true;
+                    pushWarn(core::diag::NO_UNIQUE_ADDRESS_DETECTED,
+                             "Field in '" + scope_.name +
+                                 "' uses [[no_unique_address]]; conditional storage "
+                                 "overlap not modeled (v2.0 — ADR-0012)",
+                             start_line);
+                }
+                stmt.erase(stmt.begin() + static_cast<std::ptrdiff_t>(k),
+                           stmt.begin() + static_cast<std::ptrdiff_t>(k) + 3);
+                break;
+            }
+        }
+
         // Leading-keyword skips.
-        if (stmt[0].is_id)
+        if (!stmt.empty() && stmt[0].is_id)
         {
             const auto t0 = stmt[0].text;
             if (t0 == "static")
@@ -309,6 +334,9 @@ private:
                 return;
             }
         }
+
+        if (stmt.empty())
+            return;
 
         // Detect destructor `~Name(...)` — first token is `~`
         if (stmt[0].text == "~")

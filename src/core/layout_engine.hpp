@@ -80,3 +80,45 @@ inline StructLayout computeLayout(const std::string& struct_name,
 
     return layout;
 }
+
+// Union layout: all members share offset 0, total_size = max(member_size)
+// rounded up to max(member_align). No inter-member padding; only trailing
+// padding is possible (to satisfy alignment). Never optimized (ADR-0012).
+inline StructLayout computeUnionLayout(const std::string& struct_name,
+                                       const std::vector<FieldInfo>& fields)
+{
+    StructLayout layout;
+    layout.struct_name = struct_name;
+    std::size_t maxAlignment = 1;
+    std::size_t maxFieldSize = 0;
+
+    for (std::size_t i = 0; i < fields.size(); ++i)
+    {
+        const auto& field = fields[i];
+        const std::size_t align = field.type_info.alignment;
+        const std::size_t size = field.type_info.size;
+        maxAlignment = std::max(maxAlignment, align);
+        maxFieldSize = std::max(maxFieldSize, size);
+
+        FieldLayout fl;
+        fl.name = field.name;
+        fl.type = field.type;
+        fl.size = size;
+        fl.alignment = align;
+        fl.offset = 0;
+        fl.padding_before = 0;
+        fl.original_index = field.original_index;
+        layout.fields.push_back(fl);
+    }
+
+    const std::size_t remainder = maxFieldSize % maxAlignment;
+    const std::size_t trailingPadding = (remainder == 0) ? 0 : (maxAlignment - remainder);
+    const std::size_t totalSize = maxFieldSize + trailingPadding;
+
+    layout.total_size = totalSize;
+    layout.total_alignment = maxAlignment;
+    layout.trailing_padding = trailingPadding;
+    layout.useful_data_size = maxFieldSize;
+    layout.total_padding = trailingPadding;
+    return layout;
+}

@@ -1,0 +1,110 @@
+struct-align — Remaining Implementation Work
+============================================
+Generated: 2026-06-01
+Status: v1.0 shipped + v1.x in progress. Two items remain.
+
+Realistic implementation time per item: 3–6 hours each.
+(ADR-0012 said "1–3 months" for the whole v1.x batch — that included
+discovery, review cycles, and buffer. The actual coding is hours.)
+
+All items are Variant A (lightweight parser) unless noted otherwise.
+Each item is one self-contained PR.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  DONE (v1.x — already shipped)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[x] Virtual methods — model vtable pointer (+8 B at offset 0)
+      Variant A + B. is_pinned mechanism added to optimizer.
+      Diagnostic: VIRTUAL_METHOD_DETECTED (message updated).
+
+[x] Single inheritance — model layout
+      Variant A + B. Synthesized __base field at offset 0.
+      Diagnostics: INHERITANCE_UNRESOLVABLE, INHERITANCE_UNSUPPORTED.
+
+[x] [[no_unique_address]] — detect + warn
+      Variant A. Attribute stripped so field still parses normally.
+      Diagnostic: NO_UNIQUE_ADDRESS_DETECTED.
+      Fixture: test/fixtures/parser/11_no_unique_address/
+
+[x] Unions — model size/alignment
+      Variant A. computeUnionLayout() in layout_engine.hpp.
+      All members at offset 0; total_size = max(member) rounded to align.
+      optimized = null (never reordered — ADR-0012).
+      No new diagnostic — kind: "union" in JSON is the signal.
+      Fixture: test/fixtures/parser/12_union_modeled/
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  TODO — v1.x (2 items remaining, ~3–6 hours each)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[ ] 1. #pragma pack / __attribute__((packed)) — honor for size   ~4–5 hours
+      Currently: packed structs are detected (is_pragma_packed / is_attribute_packed),
+      excluded from optimization, but original.total_size uses unmodified padding —
+      WRONG for pack(1) structs where fields are tightly packed.
+      Target:
+        - Compute correct total_size and per-field offsets using effective pack value
+          (pack(1) for __attribute__((packed)); N from #pragma pack(N))
+        - optimized and bytes_saved remain null — NEVER reorder packed structs
+          (they encode wire format / ABI — ADR-0012)
+        - Add STRUCT_PACKING_ENFORCED info diagnostic explaining why no reorder
+          (code already exists in diagnostic.hpp)
+      Where to change:
+        - src/parser/scope_stage.hpp  — track actual pack value N (not just bool);
+                                        simple #pragma pack(N) only (no push/pop — v2.0)
+        - src/parser/pipeline.hpp     — pass pack_n into layout function for packed structs
+        - src/core/layout_engine.hpp  — add computePackedLayout(fields, pack_n) that
+                                        caps each field's effective alignment to
+                                        min(field_align, pack_n)
+        - New fixtures:
+            test/fixtures/parser/13_pragma_pack/
+            test/fixtures/parser/14_packed_attribute/
+      ADR slot: ADR-0017
+      NOTE: #pragma pack push/pop stack semantics remain v2.0.
+
+[ ] 2. Bitfields — total size modeling                           ~4–5 hours
+      Currently: any bitfield in a struct emits BITFIELD_DETECTED and excludes
+      the whole struct — no layout, no size reported at all.
+      Target:
+        - Report correct total_size and total_alignment for the struct
+        - Individual bitfield fields NOT emitted in layout (too ABI-complex)
+        - optimized remains null (bitfield ordering is v2.0 — ABI packing rules
+          differ: System V packs right-to-left within a storage unit; MSVC left-to-right)
+        - Update BITFIELD_DETECTED message to say size IS now reported
+      Where to change:
+        - src/parser/field_stage.hpp  — ParsedField already has is_bitfield + bitfield_width;
+                                        collect total bit contributions for size calc
+        - src/parser/pipeline.hpp     — new branch: when has_bitfield, walk fields in
+                                        declaration order, pack bits into storage units
+                                        per platform ABI, emit original.total_size only;
+                                        optimized = null
+        - src/core/layout_engine.hpp  — add computeBitfieldSize(fields, platform) helper
+        - New fixture: test/fixtures/parser/15_bitfield_size/
+      ADR slot: ADR-0018
+      COMPLEXITY: Bitfield packing is ABI-dependent. Implement System V (x86_64-linux)
+      first; add MSVC/x86_32 branching as a follow-up.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  TODO — v2.0 (requires core refactor, each needs own ADR)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[ ] Multiple inheritance — model layout
+[ ] Virtual inheritance
+[ ] Empty Base Optimization (EBO)
+[ ] [[no_unique_address]] — model conditional storage overlap (not just warn)
+[ ] #pragma pack push/pop stack semantics
+[ ] Bitfield ordering optimization (ABI-aware grouping)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  VARIANT B ONLY FOREVER
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  - Templates with non-trivial parameters
+  - #include resolution
+  - Macro expansion
+  - Trigraphs / digraphs
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  References
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  ADR-0012: docs/adr/0012-feature-roadmap.md  (authoritative roadmap)
+  ADR-0010: docs/adr/0010-parser-spec.md      (parser decision matrix)
+  ADR-0005: docs/adr/0005-custom-types-strategy.md (in-file cascade)
