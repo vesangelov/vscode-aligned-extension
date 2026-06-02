@@ -81,6 +81,126 @@ inline StructLayout computeLayout(const std::string& struct_name,
     return layout;
 }
 
+// ─── Bitfield layout ──────────────────────────────────────────────────────────
+//
+// Input entry — one per field in declaration order (regular OR bitfield).
+struct BitfieldEntry
+{
+    bool is_bitfield = false;
+
+    // When is_bitfield:
+    std::size_t bf_width = 0;    // bit count N in T : N
+    std::size_t unit_size = 0;   // sizeof(T) in bytes
+    std::size_t unit_align = 0;  // alignof(T) in bytes
+
+    // When !is_bitfield:
+    std::string name;
+    PrimitiveType type = PrimitiveType::INT;
+    std::size_t field_size = 0;   // sizeof in bytes
+    std::size_t field_align = 0;  // alignof in bytes
+    std::size_t original_index = 0;
+};
+
+// Computes struct total_size and total_alignment for a struct that contains
+// bitfields, using the System V AMD64 / GCC-Clang packing rules:
+//   * Consecutive same-type bitfields share a storage unit.
+//   * A new storage unit starts when the type changes or the bits don't fit.
+//   * Regular fields close any open bitfield unit and are placed normally.
+//   * No sharing between regular fields and bitfield storage units (SysV rule).
+//
+// Returns a StructLayout where:
+//   * total_size / total_alignment are authoritative.
+//   * fields contains only the regular (non-bitfield) fields with correct offsets.
+//   * useful_data_size / total_padding / trailing_padding are set to 0 because
+//     bitfield-level padding is not broken down at this stage.
+inline StructLayout computeBitfieldLayout(const std::string& struct_name,
+                                          const std::vector<BitfieldEntry>& entries)
+{
+    auto alignup = [](std::size_t v, std::size_t a) -> std::size_t
+    {
+        if (a == 0)
+            return v;
+        const std::size_t r = v % a;
+        return (r == 0) ? v : v + (a - r);
+    };
+
+    StructLayout layout;
+    layout.struct_name = struct_name;
+
+    std::size_t max_align = 1;
+    std::size_t bit_offset = 0; // current bit position (always byte-aligned after regular fields)
+
+    // Active bitfield unit state (bf_unit_size == 0 means no active unit)
+    std::size_t bf_unit_start = 0; // byte offset where unit starts
+    std::size_t bf_unit_size = 0;  // sizeof(T) bytes
+    std::size_t bf_unit_bits = 0;  // bits consumed in this unit
+
+    for (const auto& e : entries)
+    {
+        if (e.is_bitfield)
+        {
+            // Extend current unit when same type and bits fit.
+            if (bf_unit_size == e.unit_size && bf_unit_bits + e.bf_width <= bf_unit_size * 8)
+            {
+                bf_unit_bits += e.bf_width;
+                max_align = std::max(max_align, e.unit_align);
+                continue;
+            }
+
+            // Close current unit and start a new one.
+            if (bf_unit_size > 0)
+                bit_offset = (bf_unit_start + bf_unit_size) * 8;
+            else
+                bit_offset = (bit_offset + 7) & ~std::size_t{ 7 }; // ceil to byte
+
+            const std::size_t byte_pos = alignup(bit_offset / 8, e.unit_align);
+            bf_unit_start = byte_pos;
+            bf_unit_size = e.unit_size;
+            bf_unit_bits = e.bf_width;
+            bit_offset = byte_pos * 8;
+            max_align = std::max(max_align, e.unit_align);
+        }
+        else
+        {
+            // Close any open bitfield unit.
+            if (bf_unit_size > 0)
+            {
+                bit_offset = (bf_unit_start + bf_unit_size) * 8;
+                bf_unit_size = 0;
+                bf_unit_bits = 0;
+            }
+
+            const std::size_t byte_pos =
+                alignup((bit_offset + 7) / 8, e.field_align);
+
+            FieldLayout fl;
+            fl.name = e.name;
+            fl.type = e.type;
+            fl.size = e.field_size;
+            fl.alignment = e.field_align;
+            fl.offset = byte_pos;
+            fl.padding_before = 0; // bitfields between fields make this meaningless
+            fl.original_index = e.original_index;
+            layout.fields.push_back(fl);
+
+            bit_offset = (byte_pos + e.field_size) * 8;
+            max_align = std::max(max_align, e.field_align);
+        }
+    }
+
+    // Close final bitfield unit.
+    const std::size_t byte_end = (bf_unit_size > 0)
+        ? (bf_unit_start + bf_unit_size)
+        : ((bit_offset + 7) / 8);
+
+    layout.total_size = alignup(byte_end, max_align);
+    layout.total_alignment = max_align;
+    layout.useful_data_size = 0; // bitfield breakdown not computed at this level
+    layout.total_padding = 0;
+    layout.trailing_padding = 0;
+    return layout;
+}
+
 // Packed layout: same algorithm as computeLayout but each field's effective
 // alignment is capped to min(field_align, pack_n). The struct's overall
 // alignment is also capped. Used for #pragma pack(N) and __attribute__((packed))

@@ -8,7 +8,7 @@
     "platform": "x86_64-linux",
     "input": {
         "file": "test/fixtures/parser/03_bitfield_detected//input.hpp",
-        "analyzed_at": "2026-05-12T19:02:29Z"
+        "analyzed_at": "2026-06-02T18:11:06Z"
     },
     "structs": [
         {
@@ -21,10 +21,10 @@
                 "column": 0
             },
             "original": {
-                "total_size": 4,
+                "total_size": 8,
                 "total_alignment": 4,
                 "total_padding": 0,
-                "useful_data_size": 4,
+                "useful_data_size": 0,
                 "padding_percentage": 0.0,
                 "trailing_padding": 0,
                 "fields": [
@@ -34,9 +34,9 @@
                         "kind": "primitive",
                         "size": 4,
                         "alignment": 4,
-                        "offset": 0,
+                        "offset": 4,
                         "padding_before": 0,
-                        "original_index": 0,
+                        "original_index": 2,
                         "source_line": 4
                     }
                 ]
@@ -51,7 +51,7 @@
         {
             "code": "BITFIELD_DETECTED",
             "severity": "warning",
-            "message": "Struct 'Flags' contains a bitfield; layout not modeled in v1.0",
+            "message": "Struct 'Flags' contains bitfield(s); total size modeled, per-field layout and optimization suppressed",
             "location": {
                 "file": "test/fixtures/parser/03_bitfield_detected//input.hpp",
                 "line": 2,

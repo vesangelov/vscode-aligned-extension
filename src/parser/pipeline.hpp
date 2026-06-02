@@ -244,6 +244,70 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
             continue;
         }
 
+        // ─── Bitfield handling (ADR-0012 v1.x) ───────────────────────────────
+        // Total size is modeled using System V bitfield packing rules.
+        // Per-field layout and optimization are suppressed.
+        if (fields.has_bitfield)
+        {
+            // Merge regular resolved fields and raw bitfield ParsedFields into a
+            // single declaration-order list for the layout engine.
+            std::vector<BitfieldEntry> bf_entries;
+            bf_entries.reserve(resolved.fields.size() + fields.bitfields.size());
+
+            for (const auto& rf : resolved.fields)
+            {
+                BitfieldEntry e;
+                e.is_bitfield = false;
+                e.name = rf.info.name;
+                e.type = rf.info.type;
+                e.field_size = rf.info.type_info.size;
+                e.field_align = rf.info.type_info.alignment;
+                e.original_index = rf.info.original_index;
+                bf_entries.push_back(std::move(e));
+            }
+
+            for (const auto& pf : fields.bitfields)
+            {
+                BitfieldEntry e;
+                e.is_bitfield = true;
+                e.bf_width = pf.bitfield_width;
+                e.original_index = pf.original_index;
+                // Resolve the bitfield's storage-unit size from its declared type.
+                // Bitfield types are always integer primitives; fall back to int.
+                const auto prim =
+                    detail::recognizePrimitiveType(pf.base_type_tokens);
+                const TypeInfo ti = getTypeInfo(
+                    prim.value_or(PrimitiveType::INT), config.platform);
+                e.unit_size = ti.size;
+                e.unit_align = ti.alignment;
+                bf_entries.push_back(std::move(e));
+            }
+
+            // Sort by declaration order so the layout algorithm sees fields in the
+            // order the compiler would.
+            std::sort(bf_entries.begin(), bf_entries.end(),
+                      [](const BitfieldEntry& a, const BitfieldEntry& b)
+                      { return a.original_index < b.original_index; });
+
+            const StructLayout layout = computeBitfieldLayout(scope.name, bf_entries);
+
+            core::StructAnalysis sa;
+            sa.name = scope.name;
+            if (!scope.qualified_name.empty() && scope.qualified_name != scope.name)
+                sa.qualified_name = scope.qualified_name;
+            sa.kind = detail::scopeKindToString(scope.kind);
+            sa.source_location.file = filename;
+            sa.source_location.line = scope.source_line;
+            sa.source_location.column = 0;
+            sa.original = detail::buildEmittedLayout(layout, resolved);
+
+            analyses[static_cast<std::size_t>(idx)] = std::move(sa);
+            cascade.put(scope.name, layout.total_size, layout.total_alignment);
+            if (!scope.qualified_name.empty() && scope.qualified_name != scope.name)
+                cascade.put(scope.qualified_name, layout.total_size, layout.total_alignment);
+            continue;
+        }
+
         // ─── Inheritance modelling (ADR-0012 §"Inheritance") ──────────────
         // v1.x scope:
         //   * single non-virtual base, derived NOT polymorphic, base resolvable

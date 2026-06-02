@@ -57,6 +57,10 @@ struct FieldsResult
 
     bool has_no_unique_address = false; // → warn once; field still analyzed normally
 
+    // Raw bitfield fields kept for total-size computation in the pipeline.
+    // They are NOT in `fields`; the pipeline merges both lists by original_index.
+    std::vector<ParsedField> bitfields;
+
     // Aggregate info counts (emit one info diagnostic per non-zero count)
     std::size_t methods_skipped = 0;
     std::size_t static_fields_skipped = 0;
@@ -643,7 +647,9 @@ private:
             ParsedField field;
             field.base_type_tokens = base_tokens;
             field.source_line = start_line;
-            field.original_index = result_.fields.size();
+            // original_index counts ALL declarations (regular + bitfield) so the
+            // pipeline can reconstruct true declaration order when merging both lists.
+            field.original_index = result_.fields.size() + result_.bitfields.size();
 
             const bool inline_name = first_decl_inline_name && idx == 0;
             parseSingleDeclarator(
@@ -656,10 +662,12 @@ private:
                     result_.has_bitfield = true;
                     pushWarn(core::diag::BITFIELD_DETECTED,
                              "Struct '" + scope_.name +
-                                 "' contains a bitfield; layout not modeled in v1.0",
+                                 "' contains bitfield(s); total size modeled, "
+                                 "per-field layout and optimization suppressed",
                              field.source_line);
                 }
-                continue; // bitfields are not emitted as plain fields
+                result_.bitfields.push_back(std::move(field));
+                continue;
             }
 
             if (!field.name.empty())

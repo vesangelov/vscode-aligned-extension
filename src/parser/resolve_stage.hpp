@@ -221,14 +221,15 @@ public:
         result.has_bitfield = parsed.has_bitfield;
         result.is_polymorphic = parsed.is_polymorphic;
 
-        std::size_t order_index = 0;
         for (const auto& f : parsed.fields)
         {
-            auto rf = resolveOne(f, scope_name, filename, diagnostics, order_index);
+            // Use the ParsedField's own original_index so that regular fields in
+            // a bitfield struct (which skip indices occupied by bitfields) carry
+            // their true declaration position all the way to the emitted JSON.
+            auto rf = resolveOne(f, scope_name, filename, diagnostics, f.original_index);
             if (rf.has_value())
             {
                 result.fields.push_back(*rf);
-                ++order_index;
                 if (rf->kind == ResolutionKind::CustomStdlib)
                     result.stdlib_used = true;
                 if (rf->kind == ResolutionKind::CustomAnnotated)

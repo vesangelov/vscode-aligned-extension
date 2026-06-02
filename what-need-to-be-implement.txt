@@ -34,7 +34,7 @@ Each item is one self-contained PR.
       Fixture: test/fixtures/parser/12_union_modeled/
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  TODO — v1.x (1 item remaining, ~4–5 hours)
+  TODO — v1.x (ALL DONE ✅)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 [x] #pragma pack / __attribute__((packed)) — honor for size
@@ -61,27 +61,16 @@ Each item is one self-contained PR.
       ADR slot: ADR-0017
       NOTE: #pragma pack push/pop stack semantics remain v2.0.
 
-[ ] 2. Bitfields — total size modeling                           ~4–5 hours
-      Currently: any bitfield in a struct emits BITFIELD_DETECTED and excludes
-      the whole struct — no layout, no size reported at all.
-      Target:
-        - Report correct total_size and total_alignment for the struct
-        - Individual bitfield fields NOT emitted in layout (too ABI-complex)
-        - optimized remains null (bitfield ordering is v2.0 — ABI packing rules
-          differ: System V packs right-to-left within a storage unit; MSVC left-to-right)
-        - Update BITFIELD_DETECTED message to say size IS now reported
-      Where to change:
-        - src/parser/field_stage.hpp  — ParsedField already has is_bitfield + bitfield_width;
-                                        collect total bit contributions for size calc
-        - src/parser/pipeline.hpp     — new branch: when has_bitfield, walk fields in
-                                        declaration order, pack bits into storage units
-                                        per platform ABI, emit original.total_size only;
-                                        optimized = null
-        - src/core/layout_engine.hpp  — add computeBitfieldSize(fields, platform) helper
-        - New fixture: test/fixtures/parser/15_bitfield_size/
-      ADR slot: ADR-0018
-      COMPLEXITY: Bitfield packing is ABI-dependent. Implement System V (x86_64-linux)
-      first; add MSVC/x86_32 branching as a follow-up.
+[x] Bitfields — total size modeling
+      Variant A. System V / GCC-Clang bitfield packing algorithm:
+        - Same-type consecutive bitfields share a storage unit
+        - New unit when type changes or bits overflow
+        - Regular fields close any open unit, are emitted with correct offsets
+        - optimized = null (bitfield ordering is v2.0)
+      Key fix: TypeResolver now uses ParsedField.original_index (true declaration
+      position) instead of a list-position counter — this ensures regular fields
+      after bitfields get the correct original_index and offset.
+      Fixture: test/fixtures/parser/15_bitfield_size/ (+ updated 03_bitfield_detected)
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   TODO — v2.0 (requires core refactor, each needs own ADR)
