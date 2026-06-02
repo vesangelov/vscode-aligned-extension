@@ -81,6 +81,67 @@ inline StructLayout computeLayout(const std::string& struct_name,
     return layout;
 }
 
+// Packed layout: same algorithm as computeLayout but each field's effective
+// alignment is capped to min(field_align, pack_n). The struct's overall
+// alignment is also capped. Used for #pragma pack(N) and __attribute__((packed))
+// which both map to a pack_n value (1 for fully packed). ADR-0012 v1.x.
+inline StructLayout computePackedLayout(const std::string& struct_name,
+                                        const std::vector<FieldInfo>& fields,
+                                        std::size_t pack_n)
+{
+    if (pack_n == 0)
+        pack_n = 1; // safety: treat 0 as pack(1)
+
+    StructLayout layout;
+    layout.struct_name = struct_name;
+    std::size_t offset = 0;
+    std::size_t maxNaturalAlignment = 1;
+    std::size_t totalPadding = 0;
+    std::size_t usefulDataSize = 0;
+
+    for (std::size_t i = 0; i < fields.size(); ++i)
+    {
+        const auto& field = fields[i];
+        const std::size_t natural_align = field.type_info.alignment;
+        const std::size_t effective_align = std::min(natural_align, pack_n);
+        maxNaturalAlignment = std::max(maxNaturalAlignment, natural_align);
+
+        const std::size_t remainder = (effective_align > 0) ? (offset % effective_align) : 0;
+        const std::size_t padding = (remainder == 0) ? 0 : (effective_align - remainder);
+
+        FieldLayout fl;
+        fl.name = field.name;
+        fl.type = field.type;
+        fl.size = field.type_info.size;
+        fl.alignment = effective_align;
+        fl.offset = offset + padding;
+        fl.padding_before = padding;
+        fl.original_index = field.original_index;
+
+        totalPadding += padding;
+        usefulDataSize += field.type_info.size;
+        offset = fl.offset + fl.size;
+
+        layout.fields.push_back(fl);
+    }
+
+    // Trailing padding rounds struct size up to its effective alignment
+    // (which is also capped by pack_n).
+    const std::size_t struct_align = std::min(maxNaturalAlignment, pack_n);
+    const std::size_t remainder = (struct_align > 0) ? (offset % struct_align) : 0;
+    const std::size_t trailingPadding = (remainder == 0) ? 0 : (struct_align - remainder);
+    const std::size_t totalSize = offset + trailingPadding;
+
+    totalPadding += trailingPadding;
+
+    layout.total_size = totalSize;
+    layout.total_alignment = struct_align;
+    layout.total_padding = totalPadding;
+    layout.trailing_padding = trailingPadding;
+    layout.useful_data_size = usefulDataSize;
+    return layout;
+}
+
 // Union layout: all members share offset 0, total_size = max(member_size)
 // rounded up to max(member_align). No inter-member padding; only trailing
 // padding is possible (to satisfy alignment). Never optimized (ADR-0012).

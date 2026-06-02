@@ -51,6 +51,7 @@ struct ScopeInfo
     bool has_inheritance = false; // !bases.empty(); kept for back-compat
     bool is_pragma_packed = false;
     bool is_attribute_packed = false;
+    std::size_t pack_n = 0; // effective pack cap: 0 = unset, >0 = min(field_align, pack_n)
     bool has_preprocessor_in_body = false;
 
     std::vector<BaseClassRef> bases; // parsed base class list (v1.x ADR-0012)
@@ -191,7 +192,7 @@ private:
     std::size_t pos_ = 0;
     std::vector<std::string> namespace_stack_;
     std::vector<BlockEntry> block_stack_;
-    bool pragma_pack_active_ = false;
+    std::size_t pragma_pack_n_ = 0; // 0 = off; N = active pack(N) value
 
     // ─── Token helpers ──────────────────────────────────────────────────────
 
@@ -378,29 +379,50 @@ private:
         // We've consumed `#`, `pragma`, `pack`. Now `(...)` follows.
         if (atEnd() || peek().text != "(")
             return;
-        advance();
+        advance(); // consume `(`
 
         if (atEnd())
             return;
 
         if (peek().text == ")")
         {
-            // #pragma pack() — restore default
-            pragma_pack_active_ = false;
+            pragma_pack_n_ = 0; // #pragma pack() — restore default
             advance();
             return;
         }
         if (peek().is_id && peek().text == "pop")
         {
-            pragma_pack_active_ = false;
+            pragma_pack_n_ = 0; // #pragma pack(pop) — restore default
             while (!atEnd() && peek().text != ")")
                 advance();
             if (!atEnd())
                 advance();
             return;
         }
-        // pack(N), pack(push, N), or anything else → activate
-        pragma_pack_active_ = true;
+
+        // pack(N) or pack(push, N) — skip optional "push," then read N.
+        if (peek().is_id && peek().text == "push")
+        {
+            advance(); // consume "push"
+            if (!atEnd() && peek().text == ",")
+                advance(); // consume ","
+        }
+
+        std::size_t n = 1; // conservative fallback if N is missing / unparseable
+        if (!atEnd() && peek().is_num)
+        {
+            try
+            {
+                n = std::stoul(std::string(peek().text));
+            }
+            catch (...)
+            {
+                n = 1;
+            }
+            advance();
+        }
+        pragma_pack_n_ = (n > 0) ? n : 1;
+
         while (!atEnd() && peek().text != ")")
             advance();
         if (!atEnd())
@@ -712,8 +734,12 @@ private:
         info.is_anonymous = false;
         info.has_inheritance = has_inheritance;
         info.bases = std::move(bases);
-        info.is_pragma_packed = pragma_pack_active_;
+        info.is_pragma_packed = (pragma_pack_n_ > 0);
         info.is_attribute_packed = packed_attr;
+        if (pragma_pack_n_ > 0)
+            info.pack_n = pragma_pack_n_;
+        if (packed_attr)
+            info.pack_n = 1; // __attribute__((packed)) == pack(1)
         info.source_line = kw_line;
         info.body_start = body_start;
         info.parent_index = currentParentIndex();
@@ -723,12 +749,13 @@ private:
         // "unresolvable" from "multi/virtual-unsupported").
         if (info.is_pragma_packed)
             emitWarn(core::diag::PRAGMA_PACK_DETECTED,
-                     "Struct '" + name + "' is under #pragma pack; layout may differ from compiler",
+                     "Struct '" + name + "' uses #pragma pack(" +
+                         std::to_string(info.pack_n) + "); layout modeled, reordering suppressed",
                      kw_line,
                      name);
         if (info.is_attribute_packed)
             emitWarn(core::diag::PACKED_ATTRIBUTE_DETECTED,
-                     "Struct '" + name + "' has packed attribute; layout may differ from compiler",
+                     "Struct '" + name + "' has packed attribute; layout modeled, reordering suppressed",
                      kw_line,
                      name);
 

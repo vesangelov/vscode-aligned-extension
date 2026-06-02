@@ -323,8 +323,13 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
         for (const auto& rf : resolved.fields)
             fi_list.push_back(rf.info);
 
-        // Compute the original layout.
-        const StructLayout layout = computeLayout(scope.name, fi_list);
+        // Compute the original layout — use packed variant when applicable.
+        const std::size_t pack_n_val =
+            scope.is_attribute_packed ? 1
+            : (scope.is_pragma_packed  ? scope.pack_n : 0);
+        const StructLayout layout = (pack_n_val > 0)
+            ? computePackedLayout(scope.name, fi_list, pack_n_val)
+            : computeLayout(scope.name, fi_list);
 
         // Emit the inheritance diagnostics now that we know which bucket
         // this struct fell into.
@@ -367,9 +372,25 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
         // Inheritance is now optimizable too — but only when we successfully
         // modeled the base; unresolvable/unsupported cases stay excluded.
         const bool inheritance_blocks = scope.has_inheritance && !base_modeled;
+        const bool is_packed = scope.is_pragma_packed || scope.is_attribute_packed;
         const bool exclude_optimization =
             fields.has_bitfield || resolved.has_unknown_type || inheritance_blocks ||
-            scope.is_pragma_packed || scope.is_attribute_packed || scope.has_preprocessor_in_body;
+            is_packed || scope.has_preprocessor_in_body;
+
+        // Packed structs: report correct layout but never suggest reordering
+        // (packing is intentional — reordering would break wire format / ABI).
+        if (is_packed)
+        {
+            core::Diagnostic d;
+            d.code = std::string(core::diag::STRUCT_PACKING_ENFORCED);
+            d.severity = core::Severity::Info;
+            d.message = "Struct '" + scope.name +
+                        "' is packed; reordering suppressed to preserve memory layout";
+            d.location.file = filename;
+            d.location.line = scope.source_line;
+            d.struct_name = scope.name;
+            result.warnings.push_back(std::move(d));
+        }
 
         // Assemble StructAnalysis.
         core::StructAnalysis sa;

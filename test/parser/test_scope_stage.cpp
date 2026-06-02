@@ -257,7 +257,28 @@ TEST(ScopeStage, PragmaPack_Detected)
           "struct P { int x; };\n");
     ASSERT_EQ(c.result.scopes.size(), 1u);
     EXPECT_TRUE(c.result.scopes[0].is_pragma_packed);
+    EXPECT_EQ(c.result.scopes[0].pack_n, 1u);
     EXPECT_TRUE(hasDiagWithCode(c.diags.warnings, "PRAGMA_PACK_DETECTED"));
+}
+
+TEST(ScopeStage, PragmaPack_ValueN)
+{
+    ScopeCase c;
+    c.run("#pragma pack(4)\n"
+          "struct P { int x; };\n");
+    ASSERT_EQ(c.result.scopes.size(), 1u);
+    EXPECT_TRUE(c.result.scopes[0].is_pragma_packed);
+    EXPECT_EQ(c.result.scopes[0].pack_n, 4u);
+}
+
+TEST(ScopeStage, PragmaPack_PushN)
+{
+    ScopeCase c;
+    c.run("#pragma pack(push, 2)\n"
+          "struct P { int x; };\n");
+    ASSERT_EQ(c.result.scopes.size(), 1u);
+    EXPECT_TRUE(c.result.scopes[0].is_pragma_packed);
+    EXPECT_EQ(c.result.scopes[0].pack_n, 2u);
 }
 
 TEST(ScopeStage, PragmaPack_Pop_Resets)

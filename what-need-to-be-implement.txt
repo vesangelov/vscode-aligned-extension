@@ -34,10 +34,10 @@ Each item is one self-contained PR.
       Fixture: test/fixtures/parser/12_union_modeled/
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  TODO — v1.x (2 items remaining, ~3–6 hours each)
+  TODO — v1.x (1 item remaining, ~4–5 hours)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-[ ] 1. #pragma pack / __attribute__((packed)) — honor for size   ~4–5 hours
+[x] #pragma pack / __attribute__((packed)) — honor for size
       Currently: packed structs are detected (is_pragma_packed / is_attribute_packed),
       excluded from optimization, but original.total_size uses unmodified padding —
       WRONG for pack(1) structs where fields are tightly packed.

@@ -1,0 +1,99 @@
+{
+    "schema_version": "1.0.0",
+    "generator": {
+        "name": "struct-align-optimizer",
+        "version": "1.0.0",
+        "variant": "lightweight"
+    },
+    "platform": "x86_64-linux",
+    "input": {
+        "file": "test/fixtures/parser/13_pragma_pack/input.hpp",
+        "analyzed_at": "2026-06-02T04:30:49Z"
+    },
+    "structs": [
+        {
+            "name": "PackedProto",
+            "qualified_name": null,
+            "kind": "struct",
+            "source_location": {
+                "file": "test/fixtures/parser/13_pragma_pack/input.hpp",
+                "line": 2,
+                "column": 0
+            },
+            "original": {
+                "total_size": 13,
+                "total_alignment": 1,
+                "total_padding": 0,
+                "useful_data_size": 13,
+                "padding_percentage": 0.0,
+                "trailing_padding": 0,
+                "fields": [
+                    {
+                        "name": "a",
+                        "type": "char",
+                        "kind": "primitive",
+                        "size": 1,
+                        "alignment": 1,
+                        "offset": 0,
+                        "padding_before": 0,
+                        "original_index": 0,
+                        "source_line": 2
+                    },
+                    {
+                        "name": "b",
+                        "type": "int",
+                        "kind": "primitive",
+                        "size": 4,
+                        "alignment": 1,
+                        "offset": 1,
+                        "padding_before": 0,
+                        "original_index": 1,
+                        "source_line": 3
+                    },
+                    {
+                        "name": "c",
+                        "type": "double",
+                        "kind": "primitive",
+                        "size": 8,
+                        "alignment": 1,
+                        "offset": 5,
+                        "padding_before": 0,
+                        "original_index": 2,
+                        "source_line": 4
+                    }
+                ]
+            },
+            "optimized": null,
+            "bytes_saved": null,
+            "is_already_optimal": false,
+            "suggested_order": null
+        }
+    ],
+    "warnings": [
+        {
+            "code": "PRAGMA_PACK_DETECTED",
+            "severity": "warning",
+            "message": "Struct 'PackedProto' uses #pragma pack(1); layout modeled, reordering suppressed",
+            "location": {
+                "file": "test/fixtures/parser/13_pragma_pack/input.hpp",
+                "line": 2,
+                "column": 0
+            },
+            "struct_name": "PackedProto",
+            "field_name": null
+        },
+        {
+            "code": "STRUCT_PACKING_ENFORCED",
+            "severity": "info",
+            "message": "Struct 'PackedProto' is packed; reordering suppressed to preserve memory layout",
+            "location": {
+                "file": "test/fixtures/parser/13_pragma_pack/input.hpp",
+                "line": 2,
+                "column": 0
+            },
+            "struct_name": "PackedProto",
+            "field_name": null
+        }
+    ],
+    "errors": []
+}
