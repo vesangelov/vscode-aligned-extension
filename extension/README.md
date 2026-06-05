@@ -2,6 +2,8 @@
 
 > Find and fix wasted space in your C/C++ structs — without leaving the editor.
 
+![struct-align: unoptimized vs optimized field order](https://raw.githubusercontent.com/vesangelov/vscode-aligned-extension/main/extension/images/hero.png)
+
 [![Marketplace](https://img.shields.io/visual-studio-marketplace/v/struct-align.struct-align?label=Marketplace)](https://marketplace.visualstudio.com/items?itemName=struct-align.struct-align)
 [![Installs](https://img.shields.io/visual-studio-marketplace/i/struct-align.struct-align)](https://marketplace.visualstudio.com/items?itemName=struct-align.struct-align)
 [![CI](https://github.com/vesangelov/vscode-aligned-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/vesangelov/vscode-aligned-extension/actions/workflows/ci.yml)
