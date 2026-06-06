@@ -1,11 +1,11 @@
 name: CI
 
 on:
+  # Runs only on push — CI fires when commits are uploaded for verification.
+  # No pull_request trigger (would duplicate the push event when commits land
+  # on a PR branch). No scheduled cron (it ran automatically without code
+  # changes and was burning Actions minutes on a feature-complete repo).
   push:
-    branches: [main]
-  pull_request:
-  schedule:
-    - cron: '0 4 * * *'   # Daily 04:00 UTC — catches dependency rot
 
 # Cancel in-progress runs of this workflow on the same ref.
 concurrency:

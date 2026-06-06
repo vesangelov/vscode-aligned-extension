@@ -274,10 +274,8 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
                 e.original_index = pf.original_index;
                 // Resolve the bitfield's storage-unit size from its declared type.
                 // Bitfield types are always integer primitives; fall back to int.
-                const auto prim =
-                    detail::recognizePrimitiveType(pf.base_type_tokens);
-                const TypeInfo ti = getTypeInfo(
-                    prim.value_or(PrimitiveType::INT), config.platform);
+                const auto prim = detail::recognizePrimitiveType(pf.base_type_tokens);
+                const TypeInfo ti = getTypeInfo(prim.value_or(PrimitiveType::INT), config.platform);
                 e.unit_size = ti.size;
                 e.unit_align = ti.alignment;
                 bf_entries.push_back(std::move(e));
@@ -285,7 +283,8 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
 
             // Sort by declaration order so the layout algorithm sees fields in the
             // order the compiler would.
-            std::sort(bf_entries.begin(), bf_entries.end(),
+            std::sort(bf_entries.begin(),
+                      bf_entries.end(),
                       [](const BitfieldEntry& a, const BitfieldEntry& b)
                       { return a.original_index < b.original_index; });
 
@@ -389,11 +388,10 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
 
         // Compute the original layout — use packed variant when applicable.
         const std::size_t pack_n_val =
-            scope.is_attribute_packed ? 1
-            : (scope.is_pragma_packed  ? scope.pack_n : 0);
+            scope.is_attribute_packed ? 1 : (scope.is_pragma_packed ? scope.pack_n : 0);
         const StructLayout layout = (pack_n_val > 0)
-            ? computePackedLayout(scope.name, fi_list, pack_n_val)
-            : computeLayout(scope.name, fi_list);
+                                        ? computePackedLayout(scope.name, fi_list, pack_n_val)
+                                        : computeLayout(scope.name, fi_list);
 
         // Emit the inheritance diagnostics now that we know which bucket
         // this struct fell into.
@@ -437,9 +435,9 @@ inline core::AnalysisResult analyzeSource(std::string_view source,
         // modeled the base; unresolvable/unsupported cases stay excluded.
         const bool inheritance_blocks = scope.has_inheritance && !base_modeled;
         const bool is_packed = scope.is_pragma_packed || scope.is_attribute_packed;
-        const bool exclude_optimization =
-            fields.has_bitfield || resolved.has_unknown_type || inheritance_blocks ||
-            is_packed || scope.has_preprocessor_in_body;
+        const bool exclude_optimization = fields.has_bitfield || resolved.has_unknown_type ||
+                                          inheritance_blocks || is_packed ||
+                                          scope.has_preprocessor_in_body;
 
         // Packed structs: report correct layout but never suggest reordering
         // (packing is intentional — reordering would break wire format / ABI).

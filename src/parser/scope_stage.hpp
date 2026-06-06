@@ -749,13 +749,14 @@ private:
         // "unresolvable" from "multi/virtual-unsupported").
         if (info.is_pragma_packed)
             emitWarn(core::diag::PRAGMA_PACK_DETECTED,
-                     "Struct '" + name + "' uses #pragma pack(" +
-                         std::to_string(info.pack_n) + "); layout modeled, reordering suppressed",
+                     "Struct '" + name + "' uses #pragma pack(" + std::to_string(info.pack_n) +
+                         "); layout modeled, reordering suppressed",
                      kw_line,
                      name);
         if (info.is_attribute_packed)
             emitWarn(core::diag::PACKED_ATTRIBUTE_DETECTED,
-                     "Struct '" + name + "' has packed attribute; layout modeled, reordering suppressed",
+                     "Struct '" + name +
+                         "' has packed attribute; layout modeled, reordering suppressed",
                      kw_line,
                      name);
 

@@ -89,15 +89,15 @@ struct BitfieldEntry
     bool is_bitfield = false;
 
     // When is_bitfield:
-    std::size_t bf_width = 0;    // bit count N in T : N
-    std::size_t unit_size = 0;   // sizeof(T) in bytes
-    std::size_t unit_align = 0;  // alignof(T) in bytes
+    std::size_t bf_width = 0;   // bit count N in T : N
+    std::size_t unit_size = 0;  // sizeof(T) in bytes
+    std::size_t unit_align = 0; // alignof(T) in bytes
 
     // When !is_bitfield:
     std::string name;
     PrimitiveType type = PrimitiveType::INT;
-    std::size_t field_size = 0;   // sizeof in bytes
-    std::size_t field_align = 0;  // alignof in bytes
+    std::size_t field_size = 0;  // sizeof in bytes
+    std::size_t field_align = 0; // alignof in bytes
     std::size_t original_index = 0;
 };
 
@@ -170,8 +170,7 @@ inline StructLayout computeBitfieldLayout(const std::string& struct_name,
                 bf_unit_bits = 0;
             }
 
-            const std::size_t byte_pos =
-                alignup((bit_offset + 7) / 8, e.field_align);
+            const std::size_t byte_pos = alignup((bit_offset + 7) / 8, e.field_align);
 
             FieldLayout fl;
             fl.name = e.name;
@@ -189,9 +188,8 @@ inline StructLayout computeBitfieldLayout(const std::string& struct_name,
     }
 
     // Close final bitfield unit.
-    const std::size_t byte_end = (bf_unit_size > 0)
-        ? (bf_unit_start + bf_unit_size)
-        : ((bit_offset + 7) / 8);
+    const std::size_t byte_end =
+        (bf_unit_size > 0) ? (bf_unit_start + bf_unit_size) : ((bit_offset + 7) / 8);
 
     layout.total_size = alignup(byte_end, max_align);
     layout.total_alignment = max_align;
