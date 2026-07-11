@@ -3,7 +3,7 @@
     "displayName": "struct-align",
     "description": "Find and fix wasted space in your C/C++ structs.",
     "version": "1.0.0",
-    "publisher": "struct-align",
+    "publisher": "vesangelov",
     "license": "MIT",
     "icon": "icon.png",
     "homepage": "https://github.com/vesangelov/vscode-aligned-extension#readme",
@@ -149,9 +149,11 @@
     },
     "scripts": {
         "vscode:prepublish": "npm run build",
-        "build": "npm run embed-schema && tsc -p ./",
+        "build": "npm run embed-schema && npm run typecheck && npm run bundle",
         "embed-schema": "node scripts/embed-schema.js",
-        "watch": "tsc -watch -p ./",
+        "typecheck": "tsc --noEmit -p ./",
+        "bundle": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --platform=node --format=cjs --target=node16 --minify --sourcemap",
+        "watch": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --platform=node --format=cjs --target=node16 --sourcemap --watch",
         "lint": "eslint src --ext ts",
         "package": "vsce package"
     },
@@ -165,6 +167,7 @@
         "@typescript-eslint/eslint-plugin": "^7.0.0",
         "@typescript-eslint/parser": "^7.0.0",
         "@vscode/vsce": "^2.24.0",
+        "esbuild": "^0.28.1",
         "eslint": "^8.57.0",
         "typescript": "^5.4.0"
     }
