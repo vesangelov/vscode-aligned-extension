@@ -4,8 +4,8 @@
 
 ![struct-align: unoptimized vs optimized field order](https://raw.githubusercontent.com/vesangelov/vscode-aligned-extension/main/extension/images/hero.png)
 
-[![Marketplace](https://img.shields.io/visual-studio-marketplace/v/struct-align.struct-align?label=Marketplace)](https://marketplace.visualstudio.com/items?itemName=struct-align.struct-align)
-[![Installs](https://img.shields.io/visual-studio-marketplace/i/struct-align.struct-align)](https://marketplace.visualstudio.com/items?itemName=struct-align.struct-align)
+[![Marketplace](https://img.shields.io/visual-studio-marketplace/v/vesangelov.struct-align?label=Marketplace)](https://marketplace.visualstudio.com/items?itemName=vesangelov.struct-align)
+[![Installs](https://img.shields.io/visual-studio-marketplace/i/vesangelov.struct-align)](https://marketplace.visualstudio.com/items?itemName=vesangelov.struct-align)
 [![CI](https://github.com/vesangelov/vscode-aligned-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/vesangelov/vscode-aligned-extension/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -85,7 +85,7 @@ cache pressure, bandwidth, and dollar cost per request.
 ## Quick start
 
 1. Install the extension from the Marketplace
-   (or `code --install-extension struct-align.struct-align`).
+   (or `code --install-extension vesangelov.struct-align`).
 2. Open any `.c`, `.cpp`, `.hpp`, `.cc`, or `.h` file containing a `struct`
    declaration.
 3. Padding above the `structAlign.paddingThreshold` (default 5%) gets a
@@ -148,31 +148,64 @@ Architectural decisions are recorded as ADRs in the
 
 ---
 
-## Known limitations (v1.0)
+## Modelled constructs (v1.0)
 
-- Single-inheritance and virtual-method-bearing structs are detected but
-  the reorder suggestion is suppressed — modelling vtable pointer offsets
-  is on the v1.x roadmap (ADR-0012).
-- Bitfields and `#pragma pack` are flagged as warnings; their precise
-  layout is not modeled.
-- Uninstantiated templates have no concrete size, so they are skipped with
-  an `UNSUPPORTED_FEATURE` info diagnostic — instantiate them via a
-  `using` declaration to make them visible.
+| Construct                                    | Status                              |
+| -------------------------------------------- | ----------------------------------- |
+| Primitive types + pointers + arrays          | ✅ full layout + reorder            |
+| Stdlib types (`std::string`, `std::vector`)  | ✅ via stdlib heuristic table       |
+| Custom types (in-file cascade or registry)   | ✅                                  |
+| Virtual methods (vtable pointer)             | ✅ modelled, pinned at offset 0     |
+| Single non-virtual inheritance               | ✅ modelled via `__base` pinned     |
+| Unions                                       | ✅ size + alignment (no reorder)    |
+| `#pragma pack` / `__attribute__((packed))`   | ✅ honored for size (no reorder)    |
+| Bitfields                                    | ✅ total size (no reorder)          |
+| `[[no_unique_address]]`                      | ✅ detect + warn                    |
 
-The full roadmap of constructs that will be modelled in v1.x lives in
+## Known limitations
+
+- **Multiple / virtual inheritance** — detected and flagged with
+  `INHERITANCE_UNSUPPORTED`; layout not modelled (ADR-0012 defers this to
+  v2.0 because it needs non-linear field placement).
+- **Polymorphism + inheritance combo** — same reason; vtable+base
+  ABI interaction is its own sub-algorithm.
+- **Uninstantiated templates** — no concrete size, skipped with an
+  `UNSUPPORTED_FEATURE` info diagnostic. Instantiate via a `using`
+  declaration to make them visible.
+- **Bitfield / packed / union optimization** — layout is reported
+  correctly but no reorder is suggested. Reordering these changes wire
+  format / ABI and is deliberately never proposed.
+
+The forward roadmap lives in
 [ADR-0012](https://github.com/vesangelov/vscode-aligned-extension/blob/main/docs/adr/0012-feature-roadmap.md).
 
 ---
 
-## Reporting issues
+## Feedback & support
 
-Bug reports and feature requests:
-<https://github.com/vesangelov/vscode-aligned-extension/issues>.
+| Channel                                                                                                                      | Best for                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| [GitHub Issues](https://github.com/vesangelov/vscode-aligned-extension/issues)                                               | Bug reports, feature requests, reproducible incorrect layouts |
+| [GitHub Discussions](https://github.com/vesangelov/vscode-aligned-extension/discussions)                                     | Questions, ideas, sharing use cases                          |
+| Email: <vesangelov1992@gmail.com>                                                                                            | Private security reports, non-public feedback                |
+| [Marketplace Q&A](https://marketplace.visualstudio.com/items?itemName=vesangelov.struct-align&ssr=false#qna)                  | Quick end-user questions inside VSCode                       |
 
-Please include:
-- The smallest struct that reproduces the issue.
-- Output of `struct-align: Show output channel`.
-- Your `structAlign.*` settings (or paste the relevant block of `settings.json`).
+When reporting a bug or an incorrect layout, please include:
+
+1. **The smallest struct that reproduces the issue** — one file, one struct,
+   no external types if possible.
+2. **Output of `struct-align: Show output channel`** — timestamps + the
+   diagnostic codes emitted make triage minutes instead of hours.
+3. **Your `structAlign.*` settings** — paste the relevant block from
+   `settings.json` (particularly `platform`, `stdlibImpl`, `variant`,
+   `deepAnalysis`).
+4. **Expected vs actual layout** — what `sizeof/alignof` your compiler
+   reports and what the extension reports.
+
+Feature ideas are welcome even when incomplete. If you have a real-world
+struct that hits a limitation above, an issue with the offending code +
+"here's what I wish the tool said" is exactly the input v1.x releases are
+prioritised from.
 
 ---
 

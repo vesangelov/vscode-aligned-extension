@@ -2,10 +2,9 @@
 
 > Find and fix wasted space in your C/C++ structs.
 
-<!-- Badges go here once the repo is public:
-[![CI](https://github.com/<org>/struct-align/actions/workflows/ci.yml/badge.svg)](https://github.com/<org>/struct-align/actions/workflows/ci.yml)
+[![CI](https://github.com/vesangelov/vscode-aligned-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/vesangelov/vscode-aligned-extension/actions/workflows/ci.yml)
+[![Marketplace](https://img.shields.io/visual-studio-marketplace/v/vesangelov.struct-align?label=Marketplace)](https://marketplace.visualstudio.com/items?itemName=vesangelov.struct-align)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
--->
 
 ---
 
@@ -122,13 +121,19 @@ More importantly, a smaller struct means **more instances per cache line** (64 b
 ./struct-align my_header.hpp --json --platform=x86_64-linux
 ```
 
-Distribution-channel installs (`brew install`, `apt install`, `winget install`) will be added once the project ships v1.0.
+Distribution-channel installs (`brew install`, `apt install`, `winget install`) are on the v1.x roadmap. Until then, build the CLI from source (see [Build from source](#build-from-source) below).
 
 ---
 
 ## VSCode extension
 
-The VSCode extension is a Phase 3 deliverable. When published, it will be installable from the VSCode Marketplace.
+Install from the Marketplace: [struct-align on Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=vesangelov.struct-align), or from the command line:
+
+```bash
+code --install-extension vesangelov.struct-align
+```
+
+Full extension documentation lives in [extension/README.md](extension/README.md).
 
 ---
 
@@ -207,11 +212,14 @@ The repo exposes a [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) with two h
 # .pre-commit-config.yaml in the consumer project
 repos:
   - repo: https://github.com/vesangelov/vscode-aligned-extension
-    rev: v1.0.0
+    rev: v1.0.0                 # pin to a release tag; `main` also works
     hooks:
       - id: struct-align          # text output, blocks commit on padding regressions
       # - id: struct-align-json   # JSON output for CI annotation tooling
 ```
+
+> `rev` must reference an existing git tag or SHA. Create one with
+> `git tag v1.0.0 && git push --tags` before publishing this reference.
 
 `struct-align-cli` must already be on `$PATH`. Build & install:
 
@@ -254,8 +262,8 @@ src/
   core/         platform-independent analysis library (header-only C++20)
   parser/       lightweight (Variant A) and libclang (Variant B) parsers
   cli/          command-line frontend
-  wasm/         Emscripten bindings (Phase 3+)
-extension/      VSCode extension (TypeScript) — Phase 3+
+  wasm/         Emscripten bindings — powers the VSCode extension
+extension/      VSCode extension (TypeScript + bundled WASM)
 test/           unit + integration tests + fixtures
 docs/adr/       architecture decision records
 docs/schema/    JSON schemas for output and configuration
@@ -269,9 +277,21 @@ cmake/          build helpers (clang-tidy profiles, toolchain files)
 1. Open an issue for any non-trivial change before sending a PR.
 2. Run `cmake -B build && cmake --build build && ctest --test-dir build` locally — must be green.
 3. Run `clang-format -i` on changed files.
-4. CI must be green on all required jobs (Linux, macOS, Windows, format-check, tidy-check).
+4. CI must be green on the push (Linux, macOS, Windows, format-check, tidy-check).
 
 See [HANDOFF.md](HANDOFF.md) for the full implementation plan and conventions.
+
+---
+
+## Feedback & support
+
+| Channel                                                                                    | Best for                                                    |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| [GitHub Issues](https://github.com/vesangelov/vscode-aligned-extension/issues)             | Bug reports, feature requests, reproducible wrong layouts   |
+| [GitHub Discussions](https://github.com/vesangelov/vscode-aligned-extension/discussions)   | Questions, ideas, sharing use cases                          |
+| Email: <vesangelov1992@gmail.com>                                                          | Private security reports, non-public feedback                |
+
+For bugs, please include: the smallest struct that reproduces the issue, your target platform + compiler, and — if using the VSCode extension — the output of `struct-align: Show output channel`.
 
 ---
 
