@@ -289,7 +289,7 @@ See [HANDOFF.md](HANDOFF.md) for the full implementation plan and conventions.
 | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | [GitHub Issues](https://github.com/vesangelov/vscode-aligned-extension/issues)             | Bug reports, feature requests, reproducible wrong layouts   |
 | [GitHub Discussions](https://github.com/vesangelov/vscode-aligned-extension/discussions)   | Questions, ideas, sharing use cases                          |
-| Email: <vesangelov1992@gmail.com>                                                          | Private security reports, non-public feedback                |
+| Email: <vesangelovdev@gmail.com>                                                           | Private security reports, non-public feedback                |
 
 For bugs, please include: the smallest struct that reproduces the issue, your target platform + compiler, and — if using the VSCode extension — the output of `struct-align: Show output channel`.
 

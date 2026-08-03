@@ -2,7 +2,7 @@
     "name": "struct-align",
     "displayName": "struct-align",
     "description": "Find and fix wasted space in your C/C++ structs.",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "publisher": "vesangelov",
     "license": "MIT",
     "icon": "icon.png",

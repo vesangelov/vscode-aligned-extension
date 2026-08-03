@@ -6,6 +6,8 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-08-03
+
 ### Added
 
 - **Polymorphic struct optimization** — virtual-method-bearing structs now get
@@ -26,6 +28,27 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
     couldn't find; layout reported without `__base`, optimization excluded.
   - `INHERITANCE_UNSUPPORTED` — multiple / virtual inheritance, or the
     polymorphism+inheritance combo; deferred to v2.0.
+- **`#pragma pack` / `__attribute__((packed))` — accurate size & offsets** —
+  packed structs now report the correct `total_size` and per-field offsets
+  under the effective pack value (`1` for `__attribute__((packed))`; `N`
+  for `#pragma pack(N)`). Optimization stays disabled for these structs —
+  reordering would change wire format / ABI (ADR-0012 §"Packing", ADR-0017).
+  New info diagnostic `STRUCT_PACKING_ENFORCED` explains why no reorder is
+  offered. (`#pragma pack` push/pop stack semantics remain v2.0.)
+- **Bitfield total-size modeling** — bitfields are now packed using the
+  System V / GCC-Clang storage-unit algorithm: consecutive same-type
+  bitfields share a unit, a new unit opens on type change or bit overflow,
+  and regular fields following bitfields close the open unit and get
+  correct offsets. Optimization remains disabled for bitfield ordering
+  (deferred to v2.0).
+- **Unions — size/alignment modeling** — union members are laid out at
+  offset 0 with `total_size` computed from the largest member rounded up
+  to alignment. Never reordered (`optimized` is always `null`);
+  `kind: "union"` in the JSON output identifies them.
+- **`[[no_unique_address]]` — detection** — the attribute is stripped so
+  the field still parses normally, and a `NO_UNIQUE_ADDRESS_DETECTED`
+  diagnostic notes the field. Modeling the conditional storage overlap
+  itself is deferred to v2.0.
 
 ### Changed
 
@@ -103,5 +126,6 @@ Initial public release.
 - Template specializations are only analyzed if the file already provides
   explicit instantiation — uninstantiated templates have no concrete size.
 
-[Unreleased]: https://github.com/vesangelov/vscode-aligned-extension/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/vesangelov/vscode-aligned-extension/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/vesangelov/vscode-aligned-extension/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/vesangelov/vscode-aligned-extension/releases/tag/v1.0.0

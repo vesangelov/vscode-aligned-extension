@@ -187,7 +187,7 @@ The forward roadmap lives in
 | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | [GitHub Issues](https://github.com/vesangelov/vscode-aligned-extension/issues)                                               | Bug reports, feature requests, reproducible incorrect layouts |
 | [GitHub Discussions](https://github.com/vesangelov/vscode-aligned-extension/discussions)                                     | Questions, ideas, sharing use cases                          |
-| Email: <vesangelov1992@gmail.com>                                                                                            | Private security reports, non-public feedback                |
+| Email: <vesangelovdev@gmail.com>                                                                                             | Private security reports, non-public feedback                |
 | [Marketplace Q&A](https://marketplace.visualstudio.com/items?itemName=vesangelov.struct-align&ssr=false#qna)                  | Quick end-user questions inside VSCode                       |
 
 When reporting a bug or an incorrect layout, please include:
