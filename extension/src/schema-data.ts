@@ -147,7 +147,9 @@ export const SCHEMA_JSON: Record<string, unknown> = {
                         "custom-annotated",
                         "custom-stdlib",
                         "custom-cascade",
-                        "custom-registry"
+                        "custom-registry",
+                        "vtable",
+                        "base"
                     ]
                 },
                 "size": {
@@ -313,6 +315,8 @@ export const SCHEMA_JSON: Record<string, unknown> = {
                         "UNSUPPORTED_FEATURE",
                         "BITFIELD_DETECTED",
                         "INHERITANCE_IGNORED",
+                        "INHERITANCE_UNRESOLVABLE",
+                        "INHERITANCE_UNSUPPORTED",
                         "VIRTUAL_METHOD_DETECTED",
                         "STRUCT_PACKING_ENFORCED",
                         "PRAGMA_PACK_DETECTED",
@@ -324,6 +328,7 @@ export const SCHEMA_JSON: Record<string, unknown> = {
                         "MULTIPLE_DECL_ON_LINE",
                         "COMPILE_DB_MISSING",
                         "ANNOTATION_PARSE_ERROR",
+                        "NO_UNIQUE_ADDRESS_DETECTED",
                         "ANNOTATION_OVERRIDE_USED",
                         "REGISTRY_OVERRIDE_USED",
                         "IN_FILE_CASCADE_USED",

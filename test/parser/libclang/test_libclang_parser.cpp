@@ -149,9 +149,11 @@ TEST_F(LibClangParserTest, VirtualMethod_SuppressesOptimisation)
     EXPECT_TRUE(saw_virtual_diag);
 }
 
-// ─── Inheritance gets INHERITANCE_IGNORED warning ───────────────────────────
+// ─── Single non-virtual inheritance: modeled silently via __base ───────────
+// (ADR-0012 — resolvable single non-virtual base is synthesised as a pinned
+// `__base` field; no diagnostic is emitted for this case.)
 
-TEST_F(LibClangParserTest, Inheritance_EmitsWarning)
+TEST_F(LibClangParserTest, SingleInheritance_SynthesizesBaseField)
 {
     auto path = writeHeader("inh.hpp", R"(
         struct Base { int b; };
@@ -161,9 +163,34 @@ TEST_F(LibClangParserTest, Inheritance_EmitsWarning)
     const auto r = core::parser::libclang::parseFile(path, defaultConfig());
 
     ASSERT_GE(r.structs.size(), 2u);
+    const auto& derived = r.structs[1];
+    ASSERT_FALSE(derived.original.fields.empty());
+    EXPECT_EQ(derived.original.fields[0].name, "__base");
+    EXPECT_EQ(derived.original.fields[0].kind, "base");
+
+    for (const auto& d : r.warnings)
+    {
+        EXPECT_NE(d.code, "INHERITANCE_UNSUPPORTED");
+        EXPECT_NE(d.code, "INHERITANCE_IGNORED");
+    }
+}
+
+// ─── Multiple inheritance: unsupported, emits warning, not modeled ─────────
+
+TEST_F(LibClangParserTest, MultipleInheritance_EmitsUnsupportedWarning)
+{
+    auto path = writeHeader("multi_inh.hpp", R"(
+        struct BaseA { int a; };
+        struct BaseB { int b; };
+        struct Derived : BaseA, BaseB { int d; };
+    )");
+
+    const auto r = core::parser::libclang::parseFile(path, defaultConfig());
+
+    ASSERT_GE(r.structs.size(), 3u);
     bool saw_inheritance_diag = false;
     for (const auto& d : r.warnings)
-        if (d.code == "INHERITANCE_IGNORED")
+        if (d.code == "INHERITANCE_UNSUPPORTED")
             saw_inheritance_diag = true;
     EXPECT_TRUE(saw_inheritance_diag);
 }

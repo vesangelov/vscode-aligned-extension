@@ -220,7 +220,8 @@ int main(int argc, char** argv)
 
         // Store cache only on a successful parse so we never cache a partial
         // or error result. errors.empty() is the success predicate (ADR-0007).
-        if (cache_eligible && result.errors.empty())
+        if (cache_eligible && result.errors.empty() && cache_dir_resolved.has_value() &&
+            cache_key.has_value())
         {
             const std::string json_out = core::toJson(result);
             cli::cache::storeJson(*cache_dir_resolved, *cache_key, json_out, inclusions);

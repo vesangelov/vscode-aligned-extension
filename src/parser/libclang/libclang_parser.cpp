@@ -119,7 +119,7 @@ inline fs::path findCompileCommandsDir(const fs::path& start)
             return dir;
         for (const char* sub : kSubdirs)
         {
-            const fs::path candidate = dir / sub;
+            fs::path candidate = dir / sub;
             if (fs::exists(candidate / "compile_commands.json", ec))
                 return candidate;
         }

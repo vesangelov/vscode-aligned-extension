@@ -1,8 +1,7 @@
 #include "parser/lex_stage.hpp"
 
-#include <gtest/gtest.h>
-
 #include <algorithm>
+#include <gtest/gtest.h>
 
 namespace
 {
