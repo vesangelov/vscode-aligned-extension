@@ -23,17 +23,28 @@ ParsedField mkField(std::string name, std::vector<std::string> base_type, std::s
 }
 
 // Standard fixtures.
-std::map<std::string, PrimitiveType> emptyTypedefs()
+//
+// Returned by const reference (bound to a function-local static) rather than
+// by value: TypeResolver stores these as const-reference members (matching
+// its production caller, which always passes long-lived named objects — see
+// pipeline.hpp). Returning by value here would bind those reference members
+// to temporaries that are destroyed at the end of the constructor call's
+// full-expression, leaving dangling references that TypeResolver::resolveOne
+// later dereferences — UB that manifests as an intermittent segfault.
+const std::map<std::string, PrimitiveType>& emptyTypedefs()
 {
-    return {};
+    static const std::map<std::string, PrimitiveType> m;
+    return m;
 }
-std::map<std::string, core::ConfigTypeEntry> emptyRegistry()
+const std::map<std::string, core::ConfigTypeEntry>& emptyRegistry()
 {
-    return {};
+    static const std::map<std::string, core::ConfigTypeEntry> m;
+    return m;
 }
-std::vector<core::parser::Annotation> emptyAnnotations()
+const std::vector<core::parser::Annotation>& emptyAnnotations()
 {
-    return {};
+    static const std::vector<core::parser::Annotation> v;
+    return v;
 }
 
 bool hasDiag(const std::vector<core::Diagnostic>& v, std::string_view code)
