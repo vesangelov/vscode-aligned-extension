@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(struct-align VERSION 1.0.0 LANGUAGES CXX)
+project(struct-align VERSION 1.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -198,6 +198,17 @@ if(BUILD_TESTS)
             STRUCT_ALIGN_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/parser")
         include(GoogleTest)
         gtest_discover_tests(parser_fixture_tests)
+    endif()
+
+    # Differential test against the host compiler's own sizeof/alignof.
+    if(EXISTS "${CMAKE_SOURCE_DIR}/test/parser/test_abi_layout.cpp")
+        add_executable(abi_layout_tests test/parser/test_abi_layout.cpp)
+        target_link_libraries(abi_layout_tests
+            PRIVATE struct-align-core GTest::gtest_main)
+        target_compile_definitions(abi_layout_tests PRIVATE
+            STRUCT_ALIGN_ABI_CORPUS="${CMAKE_SOURCE_DIR}/test/fixtures/abi/structs.hpp")
+        include(GoogleTest)
+        gtest_discover_tests(abi_layout_tests)
     endif()
 
     # Benchmark suite — ADR-0010 performance budgets. Always built in release

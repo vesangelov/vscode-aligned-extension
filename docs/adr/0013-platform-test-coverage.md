@@ -13,7 +13,7 @@ Concrete coverage gaps today:
 | Type | Linux x64 | Windows x64 | x86_32 | Tested? |
 |---|---|---|---|---|
 | `long`, `unsigned long` | 8 / 8 | 4 / 4 | 4 / 4 | ❌ Only Windows |
-| `long double` | 16 / 16 | 8 / 8 | 16 / 16 | ❌ Only Windows |
+| `long double` | 16 / 16 | 8 / 8 | 12 / 4 | ❌ Only Windows |
 | `void*`, `size_t`, `ptrdiff_t` | 8 / 8 | 8 / 8 | 4 / 4 | ❌ Only Windows (x64 path only) |
 
 A bug in any non-Windows-x64 branch is currently silent — would ship to users.
@@ -45,7 +45,7 @@ Tests with fields whose size/alignment **differ** by platform. Each platform has
 |---|---|---|
 | `WithLong_TotalSize` | `long x;` | Linux: 8 · Win: 4 · x86_32: 4 |
 | `WithUnsignedLong_TotalSize` | `unsigned long x;` | Linux: 8 · Win: 4 · x86_32: 4 |
-| `WithLongDouble_TotalSize` | `long double x;` | Linux: 16 · Win: 8 · x86_32: 16 |
+| `WithLongDouble_TotalSize` | `long double x;` | Linux: 16 · Win: 8 · x86_32: 12 |
 | `WithPointer_TotalSize` | `void* p;` | Linux: 8 · Win: 8 · x86_32: 4 |
 | `WithSizeT_TotalSize` | `size_t s;` | Linux: 8 · Win: 8 · x86_32: 4 |
 | `WithPtrDiffT_TotalSize` | `ptrdiff_t d;` | Linux: 8 · Win: 8 · x86_32: 4 |
@@ -198,3 +198,7 @@ These complement (don't replace) the explicit-value tests above. Defer until v1.
 - [test/test_layout.cpp](../../test/test_layout.cpp) — current tests to refactor
 - [ADR-0002](0002-file-structure.md) — test directory structure (`test/core/`)
 - [ADR-0011](0011-phase-0-setup.md) — CI matrix
+
+## Amendment (v1.2.0)
+
+`x86_32` now follows the i386 System V ABI: `double`, `long long` and `(u)int64_t` are aligned to **4** inside structs, and `long double` is 12 bytes with alignment 4. The original text treated these types as platform-invariant, which no 32-bit Linux compiler does. The affected Category A tests carry a separate `x86_32` expectation.

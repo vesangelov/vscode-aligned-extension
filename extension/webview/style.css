@@ -1,0 +1,183 @@
+/* Text, surfaces and controls use VS Code theme variables. Only the member
+ * colours are ours, with separate steps for light and dark themes. */
+body {
+    --c0: #338ced; --c1: #e76624; --c2: #00a888; --c3: #d28e05;
+    --c4: #e24d8b; --c5: #0aac23; --c6: #9887ef; --c7: #eb6263;
+    margin: 0;
+    padding: 0;
+    color: var(--vscode-foreground);
+    background: var(--vscode-editor-background);
+    font-family: var(--vscode-font-family);
+    font-size: var(--vscode-font-size);
+}
+body.vscode-light, body.vscode-high-contrast-light {
+    --c0: #257de0; --c1: #f47230; --c2: #00b894; --c3: #f2a600;
+    --c4: #ee7fac; --c5: #008a17; --c6: #6a4ce2; --c7: #ec4647;
+}
+.c0 { --c: var(--c0); } .c1 { --c: var(--c1); } .c2 { --c: var(--c2); } .c3 { --c: var(--c3); }
+.c4 { --c: var(--c4); } .c5 { --c: var(--c5); } .c6 { --c: var(--c6); } .c7 { --c: var(--c7); }
+
+#app { display: flex; flex-direction: column; height: 100vh; }
+.dim { color: var(--vscode-descriptionForeground); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.spacer { flex: 1; }
+.saving { color: var(--vscode-charts-green); font-weight: 600; }
+.empty { padding: 16px; color: var(--vscode-descriptionForeground); }
+.note { color: var(--vscode-editorWarning-foreground); }
+
+button {
+    font: inherit;
+    padding: 3px 10px;
+    border: 1px solid var(--vscode-button-border, transparent);
+    border-radius: 3px;
+    cursor: pointer;
+}
+button.primary {
+    color: var(--vscode-button-foreground);
+    background: var(--vscode-button-background);
+}
+button.primary:hover { background: var(--vscode-button-hoverBackground); }
+button.secondary {
+    color: var(--vscode-button-secondaryForeground);
+    background: var(--vscode-button-secondaryBackground);
+}
+button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+
+.toolbar, .title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.toolbar {
+    flex: none;
+    padding: 7px 14px;
+    border-bottom: 1px solid var(--vscode-panel-border, transparent);
+}
+.control { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.control input { margin: 0; accent-color: var(--vscode-button-background); }
+
+/* ---- List of structs ---- */
+.table { flex: 0 1 auto; max-height: 40vh; min-height: 78px; overflow: auto; }
+.row {
+    display: grid;
+    grid-template-columns: minmax(90px, 220px) minmax(80px, 1fr) 72px 72px 80px;
+    align-items: center;
+    gap: 12px;
+    height: 26px;
+    padding: 0 14px;
+    cursor: pointer;
+}
+.row.header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    font-weight: 600;
+    cursor: default;
+    background: var(--vscode-editor-background);
+}
+.row:not(.header):hover { background: var(--vscode-list-hoverBackground); }
+.row.selected, .row.selected:hover {
+    color: var(--vscode-list-activeSelectionForeground);
+    background: var(--vscode-list-activeSelectionBackground);
+}
+.row.selected .dim, .row.selected .saving { color: inherit; }
+.row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- Memory ---- */
+.strip { display: flex; gap: 1px; height: 12px; min-width: 0; }
+.strip > span { flex: 0 1 0; min-width: 1px; border-radius: 2px; }
+.strip > .field { background: var(--c); }
+.padding {
+    background: repeating-linear-gradient(135deg,
+        var(--vscode-disabledForeground, #888) 0 1px, transparent 1px 5px);
+    box-shadow: inset 0 0 0 1px var(--vscode-disabledForeground, #888);
+}
+.hidden { background: var(--vscode-disabledForeground, #888); opacity: .6; }
+
+.details {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 12px 14px 24px;
+    border-top: 1px solid var(--vscode-panel-border, transparent);
+}
+.title { font-size: 1.1em; }
+.title button { font-size: var(--vscode-font-size); }
+h2 { font-size: 1em; font-weight: 600; margin: 16px 0 6px; }
+h2 .dim { font-weight: 400; }
+
+.maps { display: flex; flex-wrap: wrap; gap: 0 32px; }
+.map { flex: 1 1 340px; max-width: 620px; min-width: 0; }
+.grid-row {
+    display: grid;
+    grid-template-columns: 44px repeat(8, minmax(0, 1fr));
+    gap: 2px;
+    margin-bottom: 2px;
+}
+.grid-header { color: var(--vscode-descriptionForeground); text-align: center; font-size: .85em; }
+.offset {
+    align-self: center;
+    color: var(--vscode-descriptionForeground);
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: .85em;
+}
+.cell {
+    position: relative;
+    height: 28px;
+    line-height: 28px;
+    padding: 0 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    text-align: center;
+}
+.cell.field { box-shadow: inset 0 0 0 1px var(--c); }
+.cell.field::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--c);
+    opacity: .32;
+}
+.cell .label {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.cell.padding .label {
+    display: inline-block;
+    max-width: 100%;
+    height: 18px;
+    line-height: 18px;
+    margin-top: 5px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 3px;
+    color: var(--vscode-descriptionForeground);
+    background: var(--vscode-editor-background);
+}
+.cell.hidden { opacity: 1; background: none;
+    box-shadow: inset 0 0 0 1px var(--vscode-disabledForeground, #888); }
+.cache-line {
+    margin: 4px 0;
+    border-top: 1px dashed var(--vscode-descriptionForeground);
+    color: var(--vscode-descriptionForeground);
+    font-size: .85em;
+}
+
+.union { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 12px;
+    align-items: center; max-width: 620px; }
+.union .strip { height: 20px; }
+.why { margin: 0; padding-left: 18px; line-height: 1.6; }
+
+.members { border-collapse: collapse; }
+.members th { text-align: left; font-weight: 400; color: var(--vscode-descriptionForeground); }
+.members th:nth-child(n+3) { text-align: right; }
+.members th, .members td { padding: 3px 18px 3px 0; }
+.members tr.link { cursor: pointer; }
+.members tr.lit { background: var(--vscode-list-hoverBackground); }
+.chip { display: inline-block; width: 10px; height: 10px; margin-right: 7px;
+    border-radius: 2px; background: var(--c); }
+.focusing .cell:not(.lit), .focusing .union .strip > span:not(.lit) { opacity: .35; }
+
+@media (forced-colors: active) {
+    .strip > .field, .chip, .cell.field::before { forced-color-adjust: none; }
+}

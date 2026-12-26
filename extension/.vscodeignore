@@ -1,14 +1,19 @@
 .vscode/**
 .vscode-test/**
 src/**
+webview/**
+# The README loads its pictures from GitHub.
+images/**
 scripts/**
 .gitignore
 .eslintrc.*
 tsconfig.json
 **/*.map
 **/*.ts
-!dist/**
 
 # Runtime dependencies (ajv, ajv-formats + transitives) are bundled directly
 # into dist/extension.js by esbuild — no need to ship node_modules.
+test/**
+dist-test/**
+**/*.map
 node_modules/**

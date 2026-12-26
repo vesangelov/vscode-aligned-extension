@@ -1,14 +1,14 @@
 {
-    "schema_version": "1.0.0",
+    "schema_version": "1.1.0",
     "generator": {
         "name": "struct-align-optimizer",
-        "version": "1.0.0",
+        "version": "1.2.0",
         "variant": "lightweight"
     },
     "platform": "x86_64-linux",
     "input": {
-        "file": "/home/razer/Desktop/vscode-aligned-extension/test/fixtures/parser/06_nested_cascade/input.hpp",
-        "analyzed_at": "2026-05-13T01:02:06Z"
+        "file": "test/fixtures/parser/06_nested_cascade/input.hpp",
+        "analyzed_at": "2026-01-01T00:00:00Z"
     },
     "structs": [
         {
@@ -16,7 +16,7 @@
             "qualified_name": null,
             "kind": "struct",
             "source_location": {
-                "file": "/home/razer/Desktop/vscode-aligned-extension/test/fixtures/parser/06_nested_cascade/input.hpp",
+                "file": "test/fixtures/parser/06_nested_cascade/input.hpp",
                 "line": 1,
                 "column": 0
             },
@@ -30,14 +30,15 @@
                 "fields": [
                     {
                         "name": "inner",
-                        "type": "custom",
+                        "type": "Inner",
                         "kind": "custom-cascade",
                         "size": 16,
                         "alignment": 8,
                         "offset": 0,
                         "padding_before": 0,
                         "original_index": 0,
-                        "source_line": 2
+                        "source_line": 2,
+                        "source_end_line": 5
                     },
                     {
                         "name": "tag",
@@ -48,13 +49,16 @@
                         "offset": 16,
                         "padding_before": 0,
                         "original_index": 1,
-                        "source_line": 6
+                        "source_line": 6,
+                        "source_end_line": 6
                     }
                 ]
             },
             "optimized": null,
             "bytes_saved": null,
             "is_already_optimal": true,
+            "is_partial": false,
+            "source_end_line": 7,
             "suggested_order": null
         },
         {
@@ -62,7 +66,7 @@
             "qualified_name": "Outer::Inner",
             "kind": "struct",
             "source_location": {
-                "file": "/home/razer/Desktop/vscode-aligned-extension/test/fixtures/parser/06_nested_cascade/input.hpp",
+                "file": "test/fixtures/parser/06_nested_cascade/input.hpp",
                 "line": 2,
                 "column": 0
             },
@@ -83,7 +87,8 @@
                         "offset": 0,
                         "padding_before": 0,
                         "original_index": 0,
-                        "source_line": 2
+                        "source_line": 3,
+                        "source_end_line": 3
                     },
                     {
                         "name": "y",
@@ -94,13 +99,16 @@
                         "offset": 8,
                         "padding_before": 4,
                         "original_index": 1,
-                        "source_line": 3
+                        "source_line": 4,
+                        "source_end_line": 4
                     }
                 ]
             },
             "optimized": null,
             "bytes_saved": null,
             "is_already_optimal": true,
+            "is_partial": false,
+            "source_end_line": 5,
             "suggested_order": null
         }
     ],
@@ -110,8 +118,8 @@
             "severity": "info",
             "message": "Struct 'Outer' references in-file types resolved by cascade",
             "location": {
-                "file": "/home/razer/Desktop/vscode-aligned-extension/test/fixtures/parser/06_nested_cascade/input.hpp",
-                "line": 0,
+                "file": "test/fixtures/parser/06_nested_cascade/input.hpp",
+                "line": 1,
                 "column": 0
             },
             "struct_name": "Outer",

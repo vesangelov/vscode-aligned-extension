@@ -1,14 +1,14 @@
 {
-    "schema_version": "1.0.0",
+    "schema_version": "1.1.0",
     "generator": {
         "name": "struct-align-optimizer",
-        "version": "1.0.0",
+        "version": "1.2.0",
         "variant": "lightweight"
     },
     "platform": "x86_64-linux",
     "input": {
         "file": "test/fixtures/parser/14_packed_attribute/input.hpp",
-        "analyzed_at": "2026-06-02T04:39:05Z"
+        "analyzed_at": "2026-01-01T00:00:00Z"
     },
     "structs": [
         {
@@ -37,7 +37,8 @@
                         "offset": 0,
                         "padding_before": 0,
                         "original_index": 0,
-                        "source_line": 2
+                        "source_line": 2,
+                        "source_end_line": 2
                     },
                     {
                         "name": "b",
@@ -48,7 +49,8 @@
                         "offset": 1,
                         "padding_before": 0,
                         "original_index": 1,
-                        "source_line": 3
+                        "source_line": 3,
+                        "source_end_line": 3
                     },
                     {
                         "name": "c",
@@ -59,13 +61,16 @@
                         "offset": 5,
                         "padding_before": 0,
                         "original_index": 2,
-                        "source_line": 4
+                        "source_line": 4,
+                        "source_end_line": 4
                     }
                 ]
             },
             "optimized": null,
             "bytes_saved": null,
             "is_already_optimal": false,
+            "is_partial": false,
+            "source_end_line": 5,
             "suggested_order": null
         }
     ],

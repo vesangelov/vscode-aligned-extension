@@ -178,6 +178,14 @@ export const SCHEMA_JSON: Record<string, unknown> = {
                         "null"
                     ],
                     "minimum": 0
+                },
+                "source_end_line": {
+                    "description": "Line of the member's terminating `;` (added in 1.1.0).",
+                    "type": [
+                        "integer",
+                        "null"
+                    ],
+                    "minimum": 0
                 }
             }
         },
@@ -280,6 +288,18 @@ export const SCHEMA_JSON: Record<string, unknown> = {
                 },
                 "is_already_optimal": {
                     "type": "boolean"
+                },
+                "is_partial": {
+                    "description": "The size is incomplete: a member or base could not be modeled (added in 1.1.0).",
+                    "type": "boolean"
+                },
+                "source_end_line": {
+                    "description": "Line of the closing brace (added in 1.1.0).",
+                    "type": [
+                        "integer",
+                        "null"
+                    ],
+                    "minimum": 0
                 },
                 "suggested_order": {
                     "type": [

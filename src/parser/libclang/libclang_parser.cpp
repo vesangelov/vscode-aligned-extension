@@ -310,6 +310,7 @@ struct FieldData
     std::size_t alignment;
     std::size_t offset; // in bytes
     std::size_t source_line;
+    std::size_t source_end_line;
     bool is_bitfield;
     PrimitiveType primitive_kind;
 };
@@ -337,6 +338,7 @@ struct StructData
     std::vector<FieldData> fields;
     std::vector<BaseSpec> bases;
     bool has_bitfield;
+    bool has_unsized_field;
     bool has_virtual;
     bool is_polymorphic;
     bool has_inheritance;
@@ -373,6 +375,7 @@ core::EmittedLayout buildLayout(const StructData& s)
         efl.padding_before = padding_before;
         efl.original_index = i;
         efl.source_line = f.source_line;
+        efl.source_end_line = f.source_end_line;
         out.fields.push_back(std::move(efl));
     }
 
@@ -408,10 +411,27 @@ CXChildVisitResult fieldVisitor(CXCursor cursor, CXCursor /*parent*/, CXClientDa
     if (kind == CXCursor_FieldDecl)
     {
         const CXType ty = clang_getCursorType(cursor);
-        const long long size_or_err = clang_Type_getSizeOf(ty);
-        const long long align_or_err = clang_Type_getAlignOf(ty);
+        long long size_or_err = clang_Type_getSizeOf(ty);
+        long long align_or_err = clang_Type_getAlignOf(ty);
+        if (ty.kind == CXType_LValueReference || ty.kind == CXType_RValueReference)
+        {
+            // sizeof(T&) means sizeof(T), but the member is stored as a pointer.
+            CXTargetInfo target =
+                clang_getTranslationUnitTargetInfo(clang_Cursor_getTranslationUnit(cursor));
+            size_or_err = align_or_err = clang_TargetInfo_getPointerWidth(target) / 8;
+            clang_TargetInfo_dispose(target);
+        }
+        const bool flexible = ty.kind == CXType_IncompleteArray;
+        if (flexible)
+        {
+            size_or_err = 0;
+            align_or_err = clang_Type_getAlignOf(clang_getArrayElementType(ty));
+        }
         if (size_or_err < 0 || align_or_err < 0)
+        {
+            sd->has_unsized_field = true;
             return CXChildVisit_Continue; // incomplete type — skip
+        }
 
         FieldData f;
         f.name = toString(clang_getCursorSpelling(cursor));
@@ -432,13 +452,19 @@ CXChildVisitResult fieldVisitor(CXCursor cursor, CXCursor /*parent*/, CXClientDa
         unsigned line = 0, col = 0;
         clang_getSpellingLocation(loc, nullptr, &line, &col, nullptr);
         f.source_line = line;
+        const CXSourceRange extent = clang_getCursorExtent(cursor);
+        unsigned first = 0, last = 0;
+        clang_getSpellingLocation(clang_getRangeStart(extent), nullptr, &first, nullptr, nullptr);
+        clang_getSpellingLocation(clang_getRangeEnd(extent), nullptr, &last, nullptr, nullptr);
+        f.source_line = first > 0 ? first : line;
+        f.source_end_line = last > 0 ? last : line;
 
         if (f.is_bitfield)
             sd->has_bitfield = true;
 
         sd->fields.push_back(std::move(f));
     }
-    else if (kind == CXCursor_CXXMethod)
+    else if (kind == CXCursor_CXXMethod || kind == CXCursor_Destructor)
     {
         if (clang_CXXMethod_isVirtual(cursor) != 0 || clang_CXXMethod_isPureVirtual(cursor) != 0)
         {
@@ -468,8 +494,14 @@ CXChildVisitResult topLevelVisitor(CXCursor cursor, CXCursor /*parent*/, CXClien
     auto* state = static_cast<VisitorState*>(data);
     const CXCursorKind kind = clang_getCursorKind(cursor);
 
+    // Types from #included headers would be reported with line numbers that
+    // belong to another file.
+    if (clang_Location_isFromMainFile(clang_getCursorLocation(cursor)) == 0)
+        return CXChildVisit_Continue;
+
     // Recurse into namespaces and class scopes to find nested types.
-    if (kind == CXCursor_Namespace || kind == CXCursor_StructDecl || kind == CXCursor_ClassDecl)
+    if (kind == CXCursor_Namespace || kind == CXCursor_StructDecl || kind == CXCursor_ClassDecl ||
+        kind == CXCursor_LinkageSpec)
     {
         clang_visitChildren(cursor, topLevelVisitor, state);
     }
@@ -487,7 +519,10 @@ CXChildVisitResult topLevelVisitor(CXCursor cursor, CXCursor /*parent*/, CXClien
         return CXChildVisit_Continue; // incomplete or dependent
 
     StructData sd{};
-    sd.name = toString(clang_getCursorSpelling(cursor));
+    if (clang_Cursor_isAnonymous(cursor) == 0)
+        sd.name = toString(clang_getCursorSpelling(cursor));
+    if (sd.name.empty())
+        return CXChildVisit_Continue; // reported as a member of its parent
     sd.qualified_name = toString(clang_getCursorDisplayName(cursor));
     sd.kind = (kind == CXCursor_ClassDecl)   ? "class"
               : (kind == CXCursor_UnionDecl) ? "union"
@@ -517,12 +552,16 @@ void collectClangDiagnostics(CXTranslationUnit tu,
     {
         CXDiagnostic diag = clang_getDiagnostic(tu, i);
         const CXDiagnosticSeverity sev = clang_getDiagnosticSeverity(diag);
+        const CXSourceLocation where = clang_getDiagnosticLocation(diag);
+        const bool in_main_file = clang_Location_isFromMainFile(where) != 0;
         std::string msg =
             toString(clang_formatDiagnostic(diag, clang_defaultDiagnosticDisplayOptions()));
 
         CXSourceLocation loc = clang_getDiagnosticLocation(diag);
         unsigned line = 0, col = 0;
-        clang_getSpellingLocation(loc, nullptr, &line, &col, nullptr);
+        // The message already names the header; its line is meaningless here.
+        if (in_main_file)
+            clang_getSpellingLocation(loc, nullptr, &line, &col, nullptr);
 
         core::Severity our_sev = core::Severity::Warning;
         std::string_view code = core::diag::PARSE_ERROR;
@@ -555,12 +594,17 @@ void injectBaseIfSimpleInheritance(StructData& sd)
     if (base.size == 0 || base.alignment == 0)
         return;
     FieldData b{};
+    // The tail padding of a non-POD base may hold our own first member, and an
+    // empty base takes no space at all.
+    std::size_t base_size = base.size;
+    if (!sd.fields.empty())
+        base_size = std::min(base_size, sd.fields.front().offset);
     b.name = "__base";
     b.type_spelling = base.name;
-    b.size = base.size;
+    b.size = base_size;
     b.alignment = base.alignment;
     b.offset = 0;
-    b.source_line = sd.source_line;
+    b.source_line = b.source_end_line = sd.source_line;
     b.is_bitfield = false;
     b.primitive_kind = PrimitiveType::CUSTOM_TYPE;
     sd.fields.insert(sd.fields.begin(), std::move(b));
@@ -583,7 +627,7 @@ void injectVtableIfPolymorphic(StructData& sd, TargetPlatform platform)
     v.size = ptr.size;
     v.alignment = ptr.alignment;
     v.offset = 0;
-    v.source_line = sd.source_line;
+    v.source_line = v.source_end_line = sd.source_line;
     v.is_bitfield = false;
     v.primitive_kind = PrimitiveType::POINTER;
     sd.fields.insert(sd.fields.begin(), std::move(v));
@@ -599,7 +643,8 @@ void applyOptimisation(const StructData& sd, core::StructAnalysis& sa, const cor
     const bool inheritance_optimizable =
         !sd.has_inheritance || (sd.bases.size() == 1 && !sd.bases[0].is_virtual &&
                                 !sd.is_polymorphic && sd.bases[0].size > 0);
-    const bool exclude = sd.has_bitfield || sd.is_anonymous_or_union || !inheritance_optimizable;
+    const bool exclude = sd.has_bitfield || sd.has_unsized_field || sd.is_anonymous_or_union ||
+                         !inheritance_optimizable;
     if (exclude)
         return;
 
@@ -617,11 +662,24 @@ void applyOptimisation(const StructData& sd, core::StructAnalysis& sa, const cor
         info.type = f.primitive_kind;
         info.type_info = { f.size, f.alignment };
         info.original_index = i;
+        info.is_pinned_last = (f.size == 0 && i + 1 == sd.fields.size() && i > 0);
         info.is_pinned = (i == 0 && (f.name == "__vtable_ptr" || f.name == "__base"));
         fi.push_back(std::move(info));
     }
 
-    OptimizationResult opt = optimizeLayout(sd.name, fi, cfg.platform);
+    // Our layout model must reproduce what clang computed. If it doesn't, the
+    // struct uses something we don't model (packing, [[no_unique_address]],
+    // reused tail padding…) and a suggested order could be wrong.
+    std::size_t max_align = 1;
+    for (const auto& f : fi)
+        max_align = std::max(max_align, f.type_info.alignment);
+    const std::size_t min_align = std::max(max_align, sd.total_alignment);
+    OptimizationResult opt = optimizeLayout(sd.name, fi, cfg.platform, min_align);
+    bool model_matches = opt.original.total_size == sd.total_size;
+    for (std::size_t i = 0; i < fi.size() && model_matches; ++i)
+        model_matches = opt.original.fields[i].offset == sd.fields[i].offset;
+    if (!model_matches)
+        return;
     if (opt.bytes_saved == 0)
     {
         sa.is_already_optimal = true;
@@ -650,7 +708,10 @@ void applyOptimisation(const StructData& sd, core::StructAnalysis& sa, const cor
     {
         core::EmittedFieldLayout efl;
         efl.name = f.name;
-        efl.type = std::string(toString(f.type));
+        const FieldData& source = sd.fields[f.original_index];
+        efl.type = source.type_spelling;
+        efl.source_line = source.source_line;
+        efl.source_end_line = source.source_end_line;
         // Synthetic fields kept their names through the optimizer (they're
         // pinned), so the name check is a reliable distinguisher.
         efl.kind =
@@ -723,9 +784,10 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
     if (db_args.empty())
     {
         // Pure fallback path — set sensible defaults.
-        arg_storage.emplace_back("-std=c++20");
+        const bool is_c = path.extension() == ".c";
+        arg_storage.emplace_back(is_c ? "-std=gnu17" : "-std=c++20");
         arg_storage.emplace_back("-x");
-        arg_storage.emplace_back("c++");
+        arg_storage.emplace_back(is_c ? "c" : "c++");
     }
     else
     {
@@ -734,6 +796,27 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
     }
     for (const auto& a : options.extra_args)
         arg_storage.push_back(a);
+
+    // libclang computes sizes for its target, which defaults to the host.
+    const bool has_target =
+        std::any_of(arg_storage.begin(),
+                    arg_storage.end(),
+                    [](const std::string& a)
+                    { return a.rfind("--target", 0) == 0 || a == "-target" || a == "-m32"; });
+    if (!has_target)
+    {
+#if defined(_WIN32)
+        constexpr TargetPlatform kHost = TargetPlatform::X86_64_WINDOWS;
+#else
+        constexpr TargetPlatform kHost = TargetPlatform::X86_64_LINUX;
+#endif
+        if (config.platform != kHost)
+            arg_storage.emplace_back(config.platform == TargetPlatform::X86_64_WINDOWS
+                                         ? "--target=x86_64-pc-windows-msvc"
+                                     : config.platform == TargetPlatform::X86_32
+                                         ? "--target=i386-pc-linux-gnu"
+                                         : "--target=x86_64-pc-linux-gnu");
+    }
 
     std::vector<const char*> args;
     args.reserve(arg_storage.size());
@@ -839,6 +922,7 @@ core::AnalysisResult parseFile(const std::filesystem::path& path,
         sa.source_location.line = sd.source_line;
         sa.source_location.column = sd.source_column;
         sa.original = buildLayout(sd);
+        sa.is_partial = sd.has_unsized_field;
         // buildLayout marks every field as "primitive"; relabel the
         // synthetic vtable / base so JSON consumers can recognise them.
         if (!sa.original.fields.empty())

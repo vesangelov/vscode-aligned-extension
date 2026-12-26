@@ -74,15 +74,10 @@ inline std::optional<StdlibTypeEntry> lookupStdlibType(std::string_view raw_name
     // string — high variance.
     if (name == "string")
     {
-        // libstdc++ x64: 32; libc++ x64: 24; MSVC x64: 32. On x86_32 all are smaller.
-        if (platform == TargetPlatform::X86_32)
-        {
-            // libstdc++ x86_32: SSO buffer + 3 ptr/size_t fields → ~16
-            return entry(16, ptr_align, /*hv=*/true);
-        }
+        // Three words (libc++) vs. pointer + size + 16-byte SSO buffer.
         if (stdlib_impl == StdlibImpl::Libcxx)
-            return entry(24, ptr_align, /*hv=*/true);
-        return entry(32, ptr_align, /*hv=*/true); // libstdc++ / MSVC default
+            return entry(3 * ptr_size, ptr_align, /*hv=*/true);
+        return entry(2 * ptr_size + 16, ptr_align, /*hv=*/true);
     }
 
     // vector<T>: three pointers — T-independent for sizing.
@@ -101,37 +96,60 @@ inline std::optional<StdlibTypeEntry> lookupStdlibType(std::string_view raw_name
     if (name == "unique_ptr")
         return entry(ptr_size, ptr_align);
 
-    // list<T>: sentinel node ptr × 2 + size.
+    const bool msvc = stdlib_impl == StdlibImpl::MsvcStl;
+    const bool libcxx = stdlib_impl == StdlibImpl::Libcxx;
+
+    // list<T>: sentinel node ptr × 2 + size; MSVC keeps ptr + size.
     if (name == "list")
-        return entry(3 * ptr_size, ptr_align);
+        return entry((msvc ? 2 : 3) * ptr_size, ptr_align);
+    if (name == "forward_list")
+        return entry(ptr_size, ptr_align);
 
-    // map<K,V> / set<K>: _Rb_tree — high variance.
-    if (name == "map" || name == "set")
-    {
-        // libstdc++ x64: 48; MSVC x64: 24 (different layout).
-        if (stdlib_impl == StdlibImpl::MsvcStl)
-            return entry(3 * ptr_size, ptr_align, /*hv=*/true);
-        return entry(6 * ptr_size, ptr_align, /*hv=*/true);
-    }
+    // map<K,V> / set<K>: red-black tree header — high variance.
+    if (name == "map" || name == "set" || name == "multimap" || name == "multiset")
+        return entry((msvc ? 2 : libcxx ? 3 : 6) * ptr_size, ptr_align, /*hv=*/true);
 
-    // unordered_map<K,V> / unordered_set<K>: hashtable backbone — high variance.
-    if (name == "unordered_map" || name == "unordered_set")
-    {
-        // libstdc++ x64: 56 (7 ptr-equivalents).
-        return entry(7 * ptr_size, ptr_align, /*hv=*/true);
-    }
+    // unordered_*: hashtable backbone — high variance.
+    if (name == "unordered_map" || name == "unordered_set" || name == "unordered_multimap" ||
+        name == "unordered_multiset")
+        return entry((msvc ? 8 : libcxx ? 5 : 7) * ptr_size, ptr_align, /*hv=*/true);
 
     // function<R(Args)>: small-object buffer + invoker + manager fn ptrs.
     if (name == "function")
+    {
+        if (msvc)
+            return entry(ptr_size == 8 ? 64 : 40, 8, /*hv=*/true);
+        if (libcxx)
+            return entry(ptr_size == 8 ? 48 : 24, ptr_size == 8 ? 16 : 8, /*hv=*/true);
         return entry(4 * ptr_size, ptr_align);
+    }
 
-    // deque<T>: highly stdlib-specific — flag as high variance.
-    if (name == "deque")
-        return entry(10 * ptr_size, ptr_align, /*hv=*/true);
+    // deque<T> and its default adaptors: highly stdlib-specific.
+    if (name == "deque" || name == "queue" || name == "stack")
+        return entry((msvc ? 5 : libcxx ? 6 : 10) * ptr_size, ptr_align, /*hv=*/true);
+
+    if (name == "initializer_list")
+        return entry(2 * ptr_size, ptr_align);
+    if (name == "reference_wrapper" || name == "exception_ptr")
+        return entry(ptr_size, ptr_align);
+
+    // Threading primitives (glibc / Microsoft STL), 64-bit only.
+    if (ptr_size == 8)
+    {
+        if (name == "mutex" || name == "recursive_mutex")
+            return entry(msvc ? 80 : 40, 8, /*hv=*/true);
+        if (name == "condition_variable")
+            return entry(msvc ? 72 : 48, 8, /*hv=*/true);
+        if (name == "thread")
+            return entry(msvc ? 16 : 8, 8, /*hv=*/true);
+        if (name == "any")
+            return msvc     ? entry(64, 8, /*hv=*/true)
+                   : libcxx ? entry(32, 16, /*hv=*/true)
+                            : entry(16, 8, /*hv=*/true);
+    }
 
     // tuple<T...> / pair / array / optional / variant — these require
-    // recursing into the type parameters. We don't model them in the heuristic
-    // table; the TypeResolver handles them via cascade or marks UNKNOWN_TYPE.
+    // recursing into the type parameters, which only the TypeResolver can do.
     if (name == "tuple" || name == "pair" || name == "array" || name == "optional" ||
         name == "variant")
         return std::nullopt;

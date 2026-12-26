@@ -13,8 +13,9 @@
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
 // struct BadOrder { char a; double b; int c; char d; }
-// All three platforms produce identical layout (char/int/double are invariant):
-//   a@0(1), 7-byte pad, b@8(8), c@16(4), d@20(1), 3-byte trailing → size = 24
+// 64-bit: a@0(1), 7-byte pad, b@8(8), c@16(4), d@20(1), 3-byte trailing → 24
+// x86_32 aligns double to 4 inside structs (i386 System V ABI):
+//         a@0(1), 3-byte pad, b@4(8), c@12(4), d@16(1), 3-byte trailing → 20
 static std::vector<FieldInfo> makeBadOrderFields(TargetPlatform p)
 {
     return {
@@ -73,13 +74,13 @@ INSTANTIATE_TEST_SUITE_P(AllPlatforms,
 TEST_P(LayoutByPlatform, BadOrder_TotalSize)
 {
     auto layout = computeLayout("BadOrder", makeBadOrderFields(platform()));
-    EXPECT_EQ(layout.total_size, 24u);
+    EXPECT_EQ(layout.total_size, platform() == TargetPlatform::X86_32 ? 20u : 24u);
 }
 
 TEST_P(LayoutByPlatform, BadOrder_TotalAlignment)
 {
     auto layout = computeLayout("BadOrder", makeBadOrderFields(platform()));
-    EXPECT_EQ(layout.total_alignment, 8u);
+    EXPECT_EQ(layout.total_alignment, platform() == TargetPlatform::X86_32 ? 4u : 8u);
 }
 
 TEST_P(LayoutByPlatform, BadOrder_UsefulDataSize)
@@ -91,7 +92,8 @@ TEST_P(LayoutByPlatform, BadOrder_UsefulDataSize)
 TEST_P(LayoutByPlatform, BadOrder_TotalPadding)
 {
     auto layout = computeLayout("BadOrder", makeBadOrderFields(platform()));
-    EXPECT_EQ(layout.total_padding, 10u); // 7 internal + 3 trailing
+    EXPECT_EQ(layout.total_padding,
+              platform() == TargetPlatform::X86_32 ? 6u : 10u); // 3/7 internal + 3 trailing
 }
 
 TEST_P(LayoutByPlatform, BadOrder_TrailingPadding)
@@ -104,10 +106,11 @@ TEST_P(LayoutByPlatform, BadOrder_FieldOffsets)
 {
     auto layout = computeLayout("BadOrder", makeBadOrderFields(platform()));
     ASSERT_EQ(layout.fields.size(), 4u);
-    EXPECT_EQ(layout.fields[0].offset, 0u);  // char a
-    EXPECT_EQ(layout.fields[1].offset, 8u);  // double b
-    EXPECT_EQ(layout.fields[2].offset, 16u); // int c
-    EXPECT_EQ(layout.fields[3].offset, 20u); // char d
+    EXPECT_EQ(layout.fields[0].offset, 0u); // char a
+    const std::size_t b = platform() == TargetPlatform::X86_32 ? 4u : 8u;
+    EXPECT_EQ(layout.fields[1].offset, b);      // double b
+    EXPECT_EQ(layout.fields[2].offset, b + 8);  // int c
+    EXPECT_EQ(layout.fields[3].offset, b + 12); // char d
 }
 
 TEST_P(LayoutByPlatform, BadOrder_PaddingBefore)
@@ -115,7 +118,7 @@ TEST_P(LayoutByPlatform, BadOrder_PaddingBefore)
     auto layout = computeLayout("BadOrder", makeBadOrderFields(platform()));
     ASSERT_EQ(layout.fields.size(), 4u);
     EXPECT_EQ(layout.fields[0].padding_before, 0u);
-    EXPECT_EQ(layout.fields[1].padding_before, 7u);
+    EXPECT_EQ(layout.fields[1].padding_before, platform() == TargetPlatform::X86_32 ? 3u : 7u);
     EXPECT_EQ(layout.fields[2].padding_before, 0u);
     EXPECT_EQ(layout.fields[3].padding_before, 0u);
 }
@@ -190,7 +193,7 @@ TEST_P(LayoutByPlatform, FieldCount_MatchesInput)
 TEST_P(LayoutByPlatform, OptimizeBadOrder_SavesBytes)
 {
     auto result = optimizeLayout("BadOrder", makeBadOrderFields(platform()), platform());
-    EXPECT_EQ(result.bytes_saved, 8u); // 24 → 16
+    EXPECT_EQ(result.bytes_saved, platform() == TargetPlatform::X86_32 ? 4u : 8u); // 20/24 → 16
 }
 
 TEST_P(LayoutByPlatform, OptimizeBadOrder_OptimizedSize)
@@ -202,7 +205,7 @@ TEST_P(LayoutByPlatform, OptimizeBadOrder_OptimizedSize)
 TEST_P(LayoutByPlatform, OptimizeBadOrder_OriginalSizePreserved)
 {
     auto result = optimizeLayout("BadOrder", makeBadOrderFields(platform()), platform());
-    EXPECT_EQ(result.original.total_size, 24u);
+    EXPECT_EQ(result.original.total_size, platform() == TargetPlatform::X86_32 ? 20u : 24u);
 }
 
 TEST_P(LayoutByPlatform, OptimizeBadOrder_NotAlreadyOptimal)
@@ -281,7 +284,7 @@ TEST_P(LayoutByPlatform, WithLongDouble_TotalSize)
     auto expected = expectedFor(platform(),
                                 /* linux   */ { 16, 16, 0 },
                                 /* windows */ { 8, 8, 0 },
-                                /* x86_32  */ { 16, 16, 0 });
+                                /* x86_32  */ { 12, 4, 0 });
     EXPECT_EQ(layout.total_size, expected.total_size);
     EXPECT_EQ(layout.total_alignment, expected.total_alignment);
 }
@@ -470,4 +473,51 @@ TEST_P(LayoutByPlatform, Optimize_MultiplePinnedKeepRelativeOrder)
     ASSERT_GE(result.optimized_fields.size(), 2u);
     EXPECT_EQ(result.optimized_fields[0].name, "__base");
     EXPECT_EQ(result.optimized_fields[1].name, "__vtable_ptr");
+}
+
+// ─── Optimizer edge cases ─────────────────────────────────────────────────────
+
+static FieldInfo rawField(const char* name, std::size_t size, std::size_t align, std::size_t index)
+{
+    return { name, PrimitiveType::CUSTOM_TYPE, { size, align }, index };
+}
+
+// A pinned 4-byte base followed by int, double is already optimal at 16 bytes;
+// sorting by alignment alone gives base, double, int = 24 and used to make
+// bytes_saved underflow.
+TEST(Optimizer, PinnedBase_NeverSuggestsLargerLayout)
+{
+    std::vector<FieldInfo> fields = { rawField("__base", 4, 4, 0),
+                                      rawField("i", 4, 4, 1),
+                                      rawField("d", 8, 8, 2) };
+    fields[0].is_pinned = true;
+    const auto r = optimizeLayout("Derived", fields, TargetPlatform::X86_64_LINUX);
+    EXPECT_EQ(r.original.total_size, 16u);
+    EXPECT_EQ(r.optimized.total_size, 16u);
+    EXPECT_EQ(r.bytes_saved, 0u);
+    EXPECT_TRUE(r.is_already_optimal);
+}
+
+TEST(Optimizer, PinnedBase_GapIsFilled)
+{
+    std::vector<FieldInfo> fields = { rawField("__base", 4, 4, 0),
+                                      rawField("d", 8, 8, 1),
+                                      rawField("i", 4, 4, 2) };
+    fields[0].is_pinned = true;
+    const auto r = optimizeLayout("Derived", fields, TargetPlatform::X86_64_LINUX);
+    EXPECT_EQ(r.original.total_size, 24u);
+    EXPECT_EQ(r.optimized.total_size, 16u);
+    EXPECT_EQ(r.optimized_fields[1].name, "i");
+}
+
+TEST(Optimizer, FlexibleArray_StaysLast)
+{
+    std::vector<FieldInfo> fields = { rawField("a", 1, 1, 0),
+                                      rawField("d", 8, 8, 1),
+                                      rawField("n", 4, 4, 2),
+                                      rawField("data", 0, 8, 3) };
+    fields[3].is_pinned_last = true;
+    const auto r = optimizeLayout("Msg", fields, TargetPlatform::X86_64_LINUX);
+    EXPECT_EQ(r.optimized.total_size, 16u);
+    EXPECT_EQ(r.optimized_fields.back().name, "data");
 }

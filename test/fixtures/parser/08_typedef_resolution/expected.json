@@ -1,14 +1,14 @@
 {
-    "schema_version": "1.0.0",
+    "schema_version": "1.1.0",
     "generator": {
         "name": "struct-align-optimizer",
-        "version": "1.0.0",
+        "version": "1.2.0",
         "variant": "lightweight"
     },
     "platform": "x86_64-linux",
     "input": {
-        "file": "test/fixtures/parser/08_typedef_resolution//input.hpp",
-        "analyzed_at": "2026-05-12T19:02:29Z"
+        "file": "test/fixtures/parser/08_typedef_resolution/input.hpp",
+        "analyzed_at": "2026-01-01T00:00:00Z"
     },
     "structs": [
         {
@@ -16,7 +16,7 @@
             "qualified_name": null,
             "kind": "struct",
             "source_location": {
-                "file": "test/fixtures/parser/08_typedef_resolution//input.hpp",
+                "file": "test/fixtures/parser/08_typedef_resolution/input.hpp",
                 "line": 4,
                 "column": 0
             },
@@ -37,29 +37,32 @@
                         "offset": 0,
                         "padding_before": 0,
                         "original_index": 0,
-                        "source_line": 2
+                        "source_line": 5,
+                        "source_end_line": 5
                     },
                     {
                         "name": "ts",
-                        "type": "uint64_t",
+                        "type": "Timestamp",
                         "kind": "primitive",
                         "size": 8,
                         "alignment": 8,
                         "offset": 8,
                         "padding_before": 7,
                         "original_index": 1,
-                        "source_line": 3
+                        "source_line": 6,
+                        "source_end_line": 6
                     },
                     {
                         "name": "id",
-                        "type": "int32_t",
+                        "type": "OrderId",
                         "kind": "primitive",
                         "size": 4,
                         "alignment": 4,
                         "offset": 16,
                         "padding_before": 0,
                         "original_index": 2,
-                        "source_line": 4
+                        "source_line": 7,
+                        "source_end_line": 7
                     },
                     {
                         "name": "price",
@@ -70,7 +73,8 @@
                         "offset": 24,
                         "padding_before": 4,
                         "original_index": 3,
-                        "source_line": 5
+                        "source_line": 8,
+                        "source_end_line": 8
                     }
                 ]
             },
@@ -84,14 +88,15 @@
                 "fields": [
                     {
                         "name": "ts",
-                        "type": "uint64_t",
+                        "type": "Timestamp",
                         "kind": "primitive",
                         "size": 8,
                         "alignment": 8,
                         "offset": 0,
                         "padding_before": 0,
                         "original_index": 1,
-                        "source_line": 3
+                        "source_line": 6,
+                        "source_end_line": 6
                     },
                     {
                         "name": "price",
@@ -102,18 +107,20 @@
                         "offset": 8,
                         "padding_before": 0,
                         "original_index": 3,
-                        "source_line": 5
+                        "source_line": 8,
+                        "source_end_line": 8
                     },
                     {
                         "name": "id",
-                        "type": "int32_t",
+                        "type": "OrderId",
                         "kind": "primitive",
                         "size": 4,
                         "alignment": 4,
                         "offset": 16,
                         "padding_before": 0,
                         "original_index": 2,
-                        "source_line": 4
+                        "source_line": 7,
+                        "source_end_line": 7
                     },
                     {
                         "name": "symbol",
@@ -124,12 +131,15 @@
                         "offset": 20,
                         "padding_before": 0,
                         "original_index": 0,
-                        "source_line": 2
+                        "source_line": 5,
+                        "source_end_line": 5
                     }
                 ]
             },
             "bytes_saved": 8,
             "is_already_optimal": false,
+            "is_partial": false,
+            "source_end_line": 9,
             "suggested_order": [
                 "ts",
                 "price",

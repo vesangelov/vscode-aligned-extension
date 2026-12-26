@@ -32,6 +32,8 @@ export interface FieldLayout
     padding_before: number;
     original_index: number;
     source_line: number | null;
+    /** Line of the terminating `;` (schema 1.1.0). */
+    source_end_line?: number | null;
 }
 
 export interface Layout
@@ -55,6 +57,10 @@ export interface StructAnalysis
     optimized: Layout | null;
     bytes_saved: number | null;
     is_already_optimal: boolean;
+    /** Some member or base could not be sized; numbers are incomplete (1.1.0). */
+    is_partial?: boolean;
+    /** Line of the closing brace (1.1.0). */
+    source_end_line?: number | null;
     suggested_order: string[] | null;
 }
 

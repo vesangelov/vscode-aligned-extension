@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 
 import type { DiagnosticProvider } from './diagnostic-provider';
-import type { FieldLayout, StructAnalysis } from './types';
+import { straddlingFields } from './reorder';
+import type { AnalysisResult, FieldLayout, StructAnalysis } from './types';
 
 /**
  * Renders a markdown hover when the user points at a struct name or one of
@@ -25,7 +26,7 @@ export class LayoutHoverProvider implements vscode.HoverProvider
         _token: vscode.CancellationToken
     ): vscode.ProviderResult<vscode.Hover>
     {
-        const result = this.diagnosticProvider.getLatestResult(doc.uri);
+        const result = this.diagnosticProvider.getCurrentResult(doc);
         if (!result) return null;
 
         const wordRange = doc.getWordRangeAtPosition(
@@ -35,18 +36,22 @@ export class LayoutHoverProvider implements vscode.HoverProvider
         const word = doc.getText(wordRange);
         const line = position.line;
 
+        const cacheLine = vscode.workspace.getConfiguration('structAlign', doc.uri)
+            .get<number>('cacheLineSize', 64);
+
         for (const s of result.structs)
         {
             // Struct name hover — on the declaration line.
             if (s.source_location.line - 1 === line && s.name === word)
-                return new vscode.Hover(formatStructHover(s), wordRange);
+                return new vscode.Hover(
+                    formatStructHover(s, hasBitfields(result, s), cacheLine), wordRange);
 
             // Field name hover — on the field's source line.
             for (const f of s.original.fields)
             {
-                if (f.source_line !== null
-                    && f.source_line !== undefined
-                    && f.source_line - 1 === line
+                if (f.source_line
+                    && line >= f.source_line - 1
+                    && line <= (f.source_end_line ?? f.source_line) - 1
                     && f.name === word)
                 {
                     return new vscode.Hover(formatFieldHover(s, f), wordRange);
@@ -62,7 +67,17 @@ function hex(n: number): string
     return '0x' + n.toString(16).padStart(2, '0');
 }
 
-function formatStructHover(s: StructAnalysis): vscode.MarkdownString
+function hasBitfields(result: AnalysisResult, s: StructAnalysis): boolean
+{
+    return result.warnings.some(
+        (w) => w.code === 'BITFIELD_DETECTED' && w.struct_name === s.name);
+}
+
+function formatStructHover(
+    s: StructAnalysis,
+    bitfields: boolean,
+    cacheLine: number
+): vscode.MarkdownString
 {
     const md = new vscode.MarkdownString();
     md.supportThemeIcons = true;
@@ -73,6 +88,13 @@ function formatStructHover(s: StructAnalysis): vscode.MarkdownString
         md.appendMarkdown(`  \n*${s.qualified_name}*`);
     md.appendMarkdown('\n\n');
 
+    if (s.is_partial)
+    {
+        md.appendMarkdown(
+            '⚠ **Incomplete** — some members or a base could not be sized, so the real '
+            + 'struct is larger than shown. Annotate the member with '
+            + '`// @struct-align: size=N align=M` on the line above, or run deep analysis.\n\n');
+    }
     if (s.original.total_padding > 0)
     {
         const pct = s.original.padding_percentage.toFixed(1);
@@ -82,6 +104,19 @@ function formatStructHover(s: StructAnalysis): vscode.MarkdownString
     {
         md.appendMarkdown(`No padding.\n\n`);
     }
+
+    if (cacheLine > 0 && s.original.total_size > cacheLine)
+    {
+        md.appendMarkdown(
+            `Spans **${Math.ceil(s.original.total_size / cacheLine)} cache lines** `
+            + `(${cacheLine} B)`);
+        const split = straddlingFields(s, cacheLine);
+        if (split.length > 0)
+            md.appendMarkdown(`; split across two: \`${split.join('`, `')}\``);
+        md.appendMarkdown('.\n\n');
+    }
+    if (bitfields)
+        md.appendMarkdown('_Bitfields count towards the size but are not listed._\n\n');
 
     // Byte map.
     md.appendMarkdown('| Offset | Size | Field | Type |\n');
@@ -104,8 +139,7 @@ function formatStructHover(s: StructAnalysis): vscode.MarkdownString
 
     if (s.original.trailing_padding > 0 && s.original.fields.length > 0)
     {
-        const last = s.original.fields[s.original.fields.length - 1];
-        const padStart = last.offset + last.size;
+        const padStart = s.original.total_size - s.original.trailing_padding;
         const padEnd = s.original.total_size - 1;
         md.appendMarkdown(
             `| \`${hex(padStart)}\`–\`${hex(padEnd)}\` | ${s.original.trailing_padding} | _trailing padding_ | — |\n`
@@ -122,7 +156,8 @@ function formatStructHover(s: StructAnalysis): vscode.MarkdownString
             `\n⚡ **Reorder saves ${s.bytes_saved} bytes** `
             + `(${s.original.total_size}B → ${s.optimized.total_size}B):\n\n`
         );
-        md.appendMarkdown('`' + s.suggested_order.join('`, `') + '`\n');
+        md.appendMarkdown('`' + s.suggested_order
+            .filter((n) => n !== '__vtable_ptr' && n !== '__base').join('`, `') + '`\n');
         md.appendMarkdown('\n*(Use the lightbulb 💡 to apply.)*\n');
     }
     else if (s.is_already_optimal)
@@ -147,12 +182,11 @@ function formatStructHover(s: StructAnalysis): vscode.MarkdownString
             md.appendMarkdown('\n✅ **Perfectly packed** — no padding.\n');
         }
     }
-    else if (!s.optimized)
+    else if (!s.optimized && !s.is_partial && s.kind !== 'union')
     {
         md.appendMarkdown(
             '\nℹ️ Optimization not offered '
-            + '(bitfield, virtual method, inheritance, packing, '
-            + 'preprocessor in body, or an unresolvable field type).\n'
+            + '(bitfields, packing, or a saving below the padding threshold).\n'
         );
     }
 
@@ -172,8 +206,6 @@ function formatFieldHover(s: StructAnalysis, f: FieldLayout): vscode.MarkdownStr
     ];
     if (f.padding_before > 0)
         rows.push(['⚠ Padding before', `**${f.padding_before} bytes**`]);
-    if (f.original_index !== f.offset)
-        rows.push(['Original index', `${f.original_index}`]);
 
     md.appendMarkdown('| | |\n|---|---|\n');
     for (const [k, v] of rows)

@@ -212,14 +212,14 @@ The repo exposes a [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml) with two h
 # .pre-commit-config.yaml in the consumer project
 repos:
   - repo: https://github.com/vesangelov/vscode-aligned-extension
-    rev: v1.0.0                 # pin to a release tag; `main` also works
+    rev: v1.2.0                 # pin to a release tag; `main` also works
     hooks:
       - id: struct-align          # text output, blocks commit on padding regressions
       # - id: struct-align-json   # JSON output for CI annotation tooling
 ```
 
 > `rev` must reference an existing git tag or SHA. Create one with
-> `git tag v1.0.0 && git push --tags` before publishing this reference.
+> `git tag v1.2.0 && git push --tags` before publishing this reference.
 
 `struct-align-cli` must already be on `$PATH`. Build & install:
 

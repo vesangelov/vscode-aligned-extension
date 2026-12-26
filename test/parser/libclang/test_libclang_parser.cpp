@@ -231,3 +231,51 @@ TEST_F(LibClangParserTest, CustomType_ResolvesViaLibclang)
 
     ASSERT_GE(r.structs.size(), 2u);
 }
+
+// ─── v1.2.0 regressions ──────────────────────────────────────────────────────
+
+TEST_F(LibClangParserTest, HeaderStructs_NotReportedForMainFile)
+{
+    writeHeader("dep.hpp", "struct FromHeader { char a; double b; char c; };\n");
+    auto path = writeHeader("main.cpp", "#include \"dep.hpp\"\nstruct Mine { FromHeader h; };\n");
+
+    const auto r = core::parser::libclang::parseFile(path, defaultConfig());
+
+    ASSERT_EQ(r.structs.size(), 1u);
+    EXPECT_EQ(r.structs[0].name, "Mine");
+    EXPECT_EQ(r.structs[0].original.total_size, 24u);
+}
+
+TEST_F(LibClangParserTest, PackedStruct_NoReorderSuggested)
+{
+    auto path = writeHeader(
+        "packed.hpp", "struct __attribute__((packed)) P { char a; double b; short c; char d; };\n");
+
+    const auto r = core::parser::libclang::parseFile(path, defaultConfig());
+
+    ASSERT_EQ(r.structs.size(), 1u);
+    EXPECT_EQ(r.structs[0].original.total_size, 12u);
+    EXPECT_FALSE(r.structs[0].bytes_saved.has_value());
+}
+
+TEST_F(LibClangParserTest, ReferenceMember_CountsAsPointer)
+{
+    auto path = writeHeader("ref.hpp", "struct Big { char x[100]; };\nstruct R { Big& r; };\n");
+
+    const auto r = core::parser::libclang::parseFile(path, defaultConfig());
+
+    ASSERT_EQ(r.structs.size(), 2u);
+    EXPECT_EQ(r.structs[1].original.fields.at(0).size, 8u);
+}
+
+TEST_F(LibClangParserTest, TargetPlatform_IsHonoured)
+{
+    auto path = writeHeader("long.hpp", "struct L { long v; };\n");
+    auto cfg = defaultConfig();
+    cfg.platform = TargetPlatform::X86_64_WINDOWS;
+
+    const auto r = core::parser::libclang::parseFile(path, cfg);
+
+    ASSERT_EQ(r.structs.size(), 1u);
+    EXPECT_EQ(r.structs[0].original.total_size, 4u);
+}

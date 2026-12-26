@@ -2,7 +2,7 @@
     "name": "struct-align",
     "displayName": "struct-align",
     "description": "Find and fix wasted space in your C/C++ structs.",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "publisher": "vesangelov",
     "license": "MIT",
     "icon": "icon.png",
@@ -39,10 +39,11 @@
         "libclang"
     ],
     "activationEvents": [
-        "onStartupFinished",
         "onLanguage:cpp",
         "onLanguage:c",
-        "onLanguage:cuda-cpp"
+        "onLanguage:cuda-cpp",
+        "onLanguage:objective-c",
+        "onLanguage:objective-cpp"
     ],
     "main": "./dist/extension.js",
     "contributes": {
@@ -67,7 +68,7 @@
                         "libcxx",
                         "msvc-stl"
                     ],
-                    "description": "Standard library implementation used by Variant A's stdlib heuristic table (ADR-0005)."
+                    "description": "Standard library whose type sizes are assumed for std::string, std::vector and friends."
                 },
                 "structAlign.variant": {
                     "type": "string",
@@ -76,7 +77,8 @@
                         "lightweight",
                         "libclang"
                     ],
-                    "description": "Analysis variant: lightweight (WASM, real-time) or libclang (CLI subprocess, on save)."
+                    "description": "Analysis variant: lightweight (WASM, real-time) or libclang (CLI subprocess, on save).",
+                    "markdownDeprecationMessage": "This setting never had an effect. Use `#structAlign.deepAnalysis#` to enable libclang."
                 },
                 "structAlign.paddingThreshold": {
                     "type": "number",
@@ -88,7 +90,7 @@
                 "structAlign.enableRealTime": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Run Variant A analysis on every edit. Disable to only run on save."
+                    "description": "Analyze on every edit. Disable to only analyze on open and on save."
                 },
                 "structAlign.devSchemaValidation": {
                     "type": "boolean",
@@ -126,36 +128,90 @@
                     "minimum": 1,
                     "maximum": 60,
                     "description": "Timeout for the libclang subprocess (seconds). Cancelled invocations don't replace prior results."
+                },
+                "structAlign.codeLens": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show size, alignment and padding above every struct."
+                },
+                "structAlign.cacheLineSize": {
+                    "type": "integer",
+                    "default": 64,
+                    "minimum": 0,
+                    "maximum": 1024,
+                    "description": "Cache line size in bytes, used to flag structs and members that span several lines. 0 disables the check."
+                },
+                "structAlign.notes": {
+                    "type": "string",
+                    "default": "important",
+                    "enum": [
+                        "off",
+                        "important",
+                        "all"
+                    ],
+                    "enumDescriptions": [
+                        "Only show padding findings.",
+                        "Also explain why a struct could not be fully analyzed (unknown types, unsupported inheritance).",
+                        "Show every note the analyzer produces."
+                    ],
+                    "description": "Which analyzer notes appear in the Problems panel."
                 }
             }
         },
         "commands": [
             {
+                "command": "structAlign.showLayout",
+                "title": "Show memory layout",
+                "category": "struct-align",
+                "icon": "$(symbol-structure)"
+            },
+            {
                 "command": "structAlign.analyzeFile",
-                "title": "struct-align: Analyze current file (lightweight)",
+                "title": "Analyze current file (lightweight)",
                 "category": "struct-align"
             },
             {
                 "command": "structAlign.runDeepAnalysis",
-                "title": "struct-align: Run deep analysis (libclang)",
+                "title": "Run deep analysis (libclang)",
+                "category": "struct-align"
+            },
+            {
+                "command": "structAlign.reorderFile",
+                "title": "Reorder all structs in current file",
+                "category": "struct-align"
+            },
+            {
+                "command": "structAlign.scanWorkspace",
+                "title": "Find wasteful structs in workspace",
                 "category": "struct-align"
             },
             {
                 "command": "structAlign.showOutput",
-                "title": "struct-align: Show output channel",
+                "title": "Show output channel",
                 "category": "struct-align"
             }
-        ]
+        ],
+        "menus": {
+            "editor/title": [
+                {
+                    "command": "structAlign.showLayout",
+                    "when": "resourceLangId =~ /^(c|cpp|cuda-cpp|objective-c|objective-cpp)$/",
+                    "group": "navigation"
+                }
+            ]
+        }
     },
     "scripts": {
         "vscode:prepublish": "npm run build",
         "build": "npm run embed-schema && npm run typecheck && npm run bundle",
         "embed-schema": "node scripts/embed-schema.js",
-        "typecheck": "tsc --noEmit -p ./",
-        "bundle": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --platform=node --format=cjs --target=node16 --minify --sourcemap",
+        "typecheck": "tsc --noEmit -p ./ && tsc -p webview",
+        "bundle": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --platform=node --format=cjs --target=node16 --minify --sourcemap && npm run bundle-webview",
+        "bundle-webview": "esbuild webview/main.ts --bundle --outfile=dist/webview/main.js --format=iife --target=chrome108 --minify",
         "watch": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --platform=node --format=cjs --target=node16 --sourcemap --watch",
-        "lint": "eslint src --ext ts",
-        "package": "vsce package"
+        "lint": "eslint src test webview --ext ts",
+        "package": "vsce package",
+        "test": "esbuild test/reorder.test.ts test/analyzer.test.ts test/layout-view.test.ts --bundle --platform=node --format=cjs --target=node18 --outdir=dist-test && node --test dist-test/reorder.test.js dist-test/analyzer.test.js dist-test/layout-view.test.js"
     },
     "dependencies": {
         "ajv": "^8.12.0",
@@ -170,5 +226,19 @@
         "esbuild": "^0.28.1",
         "eslint": "^8.57.0",
         "typescript": "^5.4.0"
+    },
+    "capabilities": {
+        "untrustedWorkspaces": {
+            "supported": "limited",
+            "description": "Deep analysis ignores a CLI path configured by an untrusted workspace.",
+            "restrictedConfigurations": [
+                "structAlign.cliPath",
+                "structAlign.compileCommandsPath"
+            ]
+        },
+        "virtualWorkspaces": {
+            "supported": "limited",
+            "description": "Deep analysis needs files on disk."
+        }
     }
 }

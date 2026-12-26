@@ -65,6 +65,9 @@ struct FieldInfo
     // Optimizer contract: all pinned fields appear before any unpinned field
     // in the input order; this matches how C++ ABIs lay them out.
     bool is_pinned = false;
+
+    // Flexible array member (`T data[]`): must remain the last member.
+    bool is_pinned_last = false;
 };
 
 constexpr std::string_view toString(PrimitiveType type)
@@ -189,13 +192,19 @@ constexpr TypeInfo getTypeInfo(PrimitiveType type, TargetPlatform platform)
     case PrimitiveType::ULONGLONG:
     case PrimitiveType::DOUBLE:
         info.size = 8;
-        info.alignment = 8;
+        // The i386 System V ABI aligns 8-byte scalars to 4 inside structs.
+        info.alignment = (platform == TargetPlatform::X86_32) ? 4 : 8;
         break;
     case PrimitiveType::LONG_DOUBLE:
         if (platform == TargetPlatform::X86_64_WINDOWS)
         {
             info.size = 8;
             info.alignment = 8;
+        }
+        else if (platform == TargetPlatform::X86_32)
+        {
+            info.size = 12;
+            info.alignment = 4;
         }
         else
         {
@@ -221,7 +230,7 @@ constexpr TypeInfo getTypeInfo(PrimitiveType type, TargetPlatform platform)
     case PrimitiveType::INT64:
     case PrimitiveType::UINT64:
         info.size = 8;
-        info.alignment = 8;
+        info.alignment = (platform == TargetPlatform::X86_32) ? 4 : 8;
         break;
     case PrimitiveType::POINTER:
     case PrimitiveType::SIZE_T:

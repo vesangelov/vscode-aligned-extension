@@ -234,6 +234,7 @@ inline void writeFieldLayout(JsonWriter& w, const EmittedFieldLayout& f)
     w.integer("padding_before", f.padding_before);
     w.integer("original_index", f.original_index);
     w.integerOrNull("source_line", f.source_line);
+    w.integerOrNull("source_end_line", f.source_end_line);
     w.endObject();
 }
 
@@ -305,6 +306,8 @@ inline std::string toJson(const AnalysisResult& r)
 
         w.integerOrNull("bytes_saved", s.bytes_saved);
         w.boolean("is_already_optimal", s.is_already_optimal);
+        w.boolean("is_partial", s.is_partial);
+        w.integerOrNull("source_end_line", s.source_end_line);
 
         if (s.suggested_order.has_value())
         {
@@ -389,7 +392,11 @@ inline std::string toText(const AnalysisResult& r)
                 }
             }
         }
-        else
+        else if (s.is_partial)
+        {
+            out += "  (incomplete: not every member could be sized — see warnings)\n";
+        }
+        else if (s.is_already_optimal)
         {
             out += "  (already optimal)\n";
         }

@@ -6,10 +6,14 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace core
 {
+
+// Keep in sync with CMakeLists.txt and extension/package.json.
+inline constexpr std::string_view kProjectVersion = "1.2.0";
 
 // JSON-mirroring layout shapes — ADR-0003.
 //
@@ -29,6 +33,7 @@ struct EmittedFieldLayout
     std::size_t padding_before = 0;
     std::size_t original_index = 0;
     std::optional<std::size_t> source_line;
+    std::optional<std::size_t> source_end_line; // line of the terminating `;`
 };
 
 struct EmittedLayout
@@ -54,6 +59,13 @@ struct StructAnalysis
     std::optional<std::size_t> bytes_saved;
     bool is_already_optimal = false;
 
+    // True when the reported size is a lower bound at best: a member's type is
+    // unknown, the body has preprocessor branches, or a base is not modeled.
+    bool is_partial = false;
+
+    // Line of the closing brace.
+    std::optional<std::size_t> source_end_line;
+
     // Suggested reordered field names (original_index order, post-optimization).
     std::optional<std::vector<std::string>> suggested_order;
 };
@@ -61,7 +73,7 @@ struct StructAnalysis
 struct GeneratorInfo
 {
     std::string name = "struct-align-optimizer";
-    std::string version = "1.0.0";
+    std::string version = std::string(kProjectVersion);
     std::string variant = "lightweight"; // "lightweight" (Variant A) | "libclang" (Variant B)
 };
 
@@ -77,7 +89,7 @@ struct InputInfo
 // AnalysisResult never throw on user input; all failure modes appear here.
 struct AnalysisResult
 {
-    std::string schema_version = "1.0.0";
+    std::string schema_version = "1.1.0";
     GeneratorInfo generator;
     std::string platform; // "x86_64-linux" | "x86_64-windows" | "x86_32"
     InputInfo input;

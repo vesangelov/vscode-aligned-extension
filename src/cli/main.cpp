@@ -26,7 +26,7 @@
 namespace
 {
 
-constexpr const char* kVersion = "1.0.0";
+const std::string kVersion{ core::kProjectVersion };
 
 void printHelp()
 {

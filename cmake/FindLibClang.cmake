@@ -28,7 +28,7 @@ set(_libclang_lib_hints "")
 set(_libclang_inc_hints "")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    foreach(_v 18 17 16 15 14)
+    foreach(_v 22 21 20 19 18 17 16 15 14)
         list(APPEND _libclang_lib_hints
             "/usr/lib/llvm-${_v}/lib"
             "/usr/lib/x86_64-linux-gnu")

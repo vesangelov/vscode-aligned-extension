@@ -1,206 +1,136 @@
 import * as vscode from 'vscode';
 
 import type { DiagnosticProvider } from './diagnostic-provider';
+import { canReorder, hasPositionalInit, planReorder } from './reorder';
+import type { ReorderPlan } from './reorder';
 import type { StructAnalysis } from './types';
 
 const REORDER_KIND = vscode.CodeActionKind.QuickFix.append('structAlign.reorder');
+const ASSERT_KIND = vscode.CodeActionKind.Refactor.append('structAlign.assertSize');
+
+export function documentLines(doc: vscode.TextDocument): string[]
+{
+    return doc.getText().split(/\r\n|\r|\n/);
+}
+
+export function addPlanToEdit(
+    edit: vscode.WorkspaceEdit,
+    doc: vscode.TextDocument,
+    plan: ReorderPlan
+): void
+{
+    const range = new vscode.Range(
+        new vscode.Position(plan.startLine, 0), doc.lineAt(plan.endLine).range.end);
+    edit.replace(doc.uri, range, plan.lines.join('\n'));
+}
 
 /**
- * Offers a Quick Fix that rewrites a struct body with the suggested
- * optimal field order, eliminating padding. Only fires when the reorder
- * is *safe* — one field per line, contiguous lines, all fields tagged
- * with `source_line`. When the source is too complex to rewrite reliably
- * (multi-decl line, missing source lines, fields interleaved with other
- * declarations), the action is suppressed rather than risk a wrong edit.
- *
- * The action is associated with the per-struct `OPTIMIZATION_AVAILABLE`
- * diagnostic so the lightbulb appears when hovering the hint.
+ * Code actions for a struct under the cursor:
+ *   * Reorder its fields (Quick Fix). When the source can't be rewritten
+ *     safely, offers to show the suggested order instead.
+ *   * Pin its current size with a static_assert (Refactor).
  */
 export class ReorderCodeActionProvider implements vscode.CodeActionProvider
 {
     static readonly metadata: vscode.CodeActionProviderMetadata = {
-        providedCodeActionKinds: [REORDER_KIND, vscode.CodeActionKind.QuickFix]
+        providedCodeActionKinds: [REORDER_KIND, vscode.CodeActionKind.QuickFix, ASSERT_KIND]
     };
 
     constructor(private readonly diagnosticProvider: DiagnosticProvider) {}
 
     provideCodeActions(
         doc: vscode.TextDocument,
-        range: vscode.Range,
-        context: vscode.CodeActionContext,
-        _token: vscode.CancellationToken
+        range: vscode.Range
     ): vscode.CodeAction[]
     {
-        const result = this.diagnosticProvider.getLatestResult(doc.uri);
+        // getCurrentResult() is undefined while the analysis lags behind the
+        // text; acting on stale line numbers would corrupt the file.
+        const result = this.diagnosticProvider.getCurrentResult(doc);
         if (!result) return [];
 
+        const lines = documentLines(doc);
         const actions: vscode.CodeAction[] = [];
-        const handledStructs = new Set<string>();
-
-        // First: diagnostic-driven. If the user is hovering an
-        // OPTIMIZATION_AVAILABLE hint, offer the reorder for that struct.
-        for (const diag of context.diagnostics)
-        {
-            if (diag.code !== 'OPTIMIZATION_AVAILABLE') continue;
-            const targetLine = diag.range.start.line;
-            const s = result.structs.find(
-                (st) =>
-                    st.source_location.line - 1 === targetLine
-                    && st.suggested_order !== null
-                    && st.suggested_order !== undefined
-                    && st.bytes_saved !== null
-                    && (st.bytes_saved ?? 0) > 0
-            );
-            if (!s) continue;
-            const a = this.buildAction(doc, s);
-            if (a)
-            {
-                a.diagnostics = [diag];
-                actions.push(a);
-                handledStructs.add(s.name);
-            }
-        }
-
-        // Second: cursor-position fallback. Even without a diagnostic in
-        // range, if the cursor is anywhere inside an optimizable struct
-        // body, offer the reorder.
         for (const s of result.structs)
         {
-            if (handledStructs.has(s.name)) continue;
-            if (!s.suggested_order || s.suggested_order.length === 0) continue;
-            if ((s.bytes_saved ?? 0) <= 0) continue;
-            if (!this.cursorInStruct(range, s)) continue;
-            const a = this.buildAction(doc, s);
-            if (a) actions.push(a);
-        }
+            const first = s.source_location.line - 1;
+            const last = (s.source_end_line ?? s.source_location.line) - 1;
+            if (range.end.line < first || range.start.line > last) continue;
 
+            if (canReorder(s)) actions.push(this.buildReorder(doc, lines, s));
+            if (range.start.line === first)
+            {
+                const a = this.buildSizeAssert(doc, lines, s);
+                if (a) actions.push(a);
+            }
+        }
         return actions;
     }
 
-    private cursorInStruct(range: vscode.Range, s: StructAnalysis): boolean
-    {
-        const startLine = s.source_location.line - 1;
-        let endLine = startLine;
-        for (const f of s.original.fields)
-        {
-            if (f.source_line && f.source_line - 1 > endLine)
-                endLine = f.source_line - 1;
-        }
-        return range.start.line >= startLine && range.start.line <= endLine + 1;
-    }
-
-    private buildAction(
+    private buildReorder(
         doc: vscode.TextDocument,
+        lines: string[],
         s: StructAnalysis
-    ): vscode.CodeAction | null
+    ): vscode.CodeAction
     {
-        if (!s.suggested_order || s.suggested_order.length === 0) return null;
-        if (!s.optimized) return null;
+        const outcome = planReorder(lines, s);
+        const saving = `saves ${s.bytes_saved} bytes: `
+            + `${s.original.total_size}B → ${s.optimized!.total_size}B`;
 
-        // Map field name → full source line text.
-        const nameToLine = new Map<string, { lineIdx: number; text: string }>();
-        let minLine = Number.POSITIVE_INFINITY;
-        let maxLine = Number.NEGATIVE_INFINITY;
-
-        for (const f of s.original.fields)
+        let action: vscode.CodeAction;
+        if (outcome.ok)
         {
-            if (f.source_line === null || f.source_line === undefined) return null;
-            const lineIdx = f.source_line - 1;
-            if (lineIdx < 0 || lineIdx >= doc.lineCount) return null;
-            const text = doc.lineAt(lineIdx).text;
-
-            // Safety: reject lines that appear to declare more than one field
-            // (e.g., `int a, b, c;`). The analyzer's `original_index` would
-            // assign each declarator a separate FieldLayout but they share a
-            // source_line, which would corrupt the reorder.
-            const semis = (text.match(/;/g) ?? []).length;
-            const commasOutsideAngles = this.countTopLevelCommas(text);
-            if (semis !== 1) return null;
-            if (commasOutsideAngles > 0) return null;
-
-            if (nameToLine.has(f.name))
-            {
-                // Two fields on the same name? Defensive — bail.
-                return null;
-            }
-            nameToLine.set(f.name, { lineIdx, text });
-
-            if (lineIdx < minLine) minLine = lineIdx;
-            if (lineIdx > maxLine) maxLine = lineIdx;
+            const risky = hasPositionalInit(lines, s.name);
+            action = new vscode.CodeAction(
+                `Reorder fields in ${s.kind} ${s.name} (${saving})`
+                    + (risky ? ' — check positional initializers' : ''),
+                REORDER_KIND);
+            action.edit = new vscode.WorkspaceEdit();
+            addPlanToEdit(action.edit, doc, outcome.plan);
+            action.isPreferred = !risky;
         }
-
-        if (!Number.isFinite(minLine) || !Number.isFinite(maxLine)) return null;
-
-        // Contiguity check — every line in [minLine .. maxLine] must be one
-        // of the field lines we mapped. If something else sneaks in (a method
-        // declaration, a stray line, etc.), bail.
-        const allLines = new Set(
-            Array.from(nameToLine.values()).map((v) => v.lineIdx)
-        );
-        for (let i = minLine; i <= maxLine; ++i)
+        else
         {
-            if (!allLines.has(i)) return null;
+            action = new vscode.CodeAction(
+                `Show better field order for ${s.kind} ${s.name} (${saving})`, REORDER_KIND);
+            action.command = {
+                title: 'Show suggested order',
+                command: 'structAlign.applyReorder',
+                arguments: [doc.uri, s.source_location.line, s.name],
+            };
         }
-
-        // Build the reordered text.
-        const newLines: string[] = [];
-        for (const name of s.suggested_order)
-        {
-            const entry = nameToLine.get(name);
-            if (!entry) return null; // suggested order references a name we don't have
-            newLines.push(entry.text);
-        }
-        const replacement = newLines.join('\n');
-
-        // Construct the edit.
-        const edit = new vscode.WorkspaceEdit();
-        const startPos = new vscode.Position(minLine, 0);
-        const endPos = doc.lineAt(maxLine).range.end;
-        edit.replace(doc.uri, new vscode.Range(startPos, endPos), replacement);
-
-        const action = new vscode.CodeAction(
-            `Reorder fields in struct ${s.name} `
-                + `(saves ${s.bytes_saved} bytes: ${s.original.total_size}B → ${s.optimized.total_size}B)`,
-            REORDER_KIND
-        );
-        action.edit = action.edit ?? new vscode.WorkspaceEdit();
-        action.edit = edit;
-        action.isPreferred = true;
+        action.diagnostics = vscode.languages.getDiagnostics(doc.uri).filter(
+            (d) => d.code === 'OPTIMIZATION_AVAILABLE'
+                && d.range.start.line === s.source_location.line - 1);
         return action;
     }
 
-    /**
-     * Counts commas at the top level of an expression — i.e., commas that
-     * are not inside `(...)`, `[...]`, or `<...>`. Used to detect multi-
-     * declarator lines like `int a, b, c;`. Returns 0 for `vector<int, A>`
-     * because the comma is inside the angle brackets.
-     */
-    private countTopLevelCommas(line: string): number
+    private buildSizeAssert(
+        doc: vscode.TextDocument,
+        lines: string[],
+        s: StructAnalysis
+    ): vscode.CodeAction | null
     {
-        let count = 0;
-        let paren = 0;
-        let brk = 0;
-        let ang = 0;
-        let inString = false;
-        let stringChar = '';
-        for (let i = 0; i < line.length; ++i)
-        {
-            const c = line[i];
-            if (inString)
-            {
-                if (c === '\\') { i += 1; continue; }
-                if (c === stringChar) inString = false;
-                continue;
-            }
-            if (c === '"' || c === '\'') { inString = true; stringChar = c; continue; }
-            if (c === '(') paren++;
-            else if (c === ')') paren--;
-            else if (c === '[') brk++;
-            else if (c === ']') brk--;
-            else if (c === '<') ang++;
-            else if (c === '>') ang--;
-            else if (c === ',' && paren === 0 && brk === 0 && ang === 0) count++;
-        }
-        return count;
+        if (s.is_partial || !s.source_end_line) return null;
+        const endText = lines[s.source_end_line - 1] ?? '';
+        if (!/}[^{}]*;\s*(\/[/*].*)?$/.test(endText)) return null;
+
+        const isC = doc.languageId === 'c';
+        const tagged = new RegExp(`\\b${s.kind}\\s+${s.name}\\b`)
+            .test(lines[s.source_location.line - 1] ?? '');
+        const type = isC && tagged ? `${s.kind} ${s.name}` : s.name;
+        if (lines.some((l) => l.includes(`sizeof(${type}) ==`))) return null;
+
+        const indent = /^\s*/.exec(endText)![0];
+        const keyword = isC ? '_Static_assert' : 'static_assert';
+        const action = new vscode.CodeAction(
+            `Add ${keyword} for the size of ${s.name} (${s.original.total_size} bytes)`,
+            ASSERT_KIND);
+        action.edit = new vscode.WorkspaceEdit();
+        action.edit.insert(
+            doc.uri,
+            doc.lineAt(s.source_end_line - 1).range.end,
+            `\n${indent}${keyword}(sizeof(${type}) == ${s.original.total_size}, `
+                + `"${s.name}: unexpected size");`);
+        return action;
     }
 }

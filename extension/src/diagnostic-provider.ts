@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 
 import { Analyzer } from './analyzer';
 import { DeepAnalyzer } from './deep-analyzer';
+import { canReorder, isIgnored } from './reorder';
 import type { AnalysisResult, Diagnostic as StructAlignDiagnostic } from './types';
 
 let outputChannel: vscode.OutputChannel | undefined;
@@ -16,6 +17,26 @@ function log(msg: string): void
 {
     const stamp = new Date().toISOString().slice(11, 19);
     outputChannel?.appendLine(`[${stamp}] [diag] ${msg}`);
+}
+
+// Codes that explain why a number may be missing or wrong. Everything else the
+// analyzer reports (METHOD_SKIPPED, IN_FILE_CASCADE_USED, …) is bookkeeping and
+// only shown with `structAlign.notes: "all"`.
+const IMPORTANT_NOTES = new Set([
+    'UNKNOWN_TYPE',
+    'ANNOTATION_PARSE_ERROR',
+    'INHERITANCE_UNSUPPORTED',
+    'INHERITANCE_UNRESOLVABLE',
+    'NO_UNIQUE_ADDRESS_DETECTED',
+    'COMPILE_DB_MISSING',
+    'TIMEOUT',
+]);
+
+interface CachedResult
+{
+    result: AnalysisResult;
+    version: number;   // document version the result describes
+    deep: boolean;
 }
 
 /**
@@ -37,7 +58,11 @@ export class DiagnosticProvider
 
     // Per-URI cache of the latest AnalysisResult. ReorderCodeActionProvider
     // and LayoutHoverProvider read this without re-running the analyzer.
-    private readonly latestResults: Map<string, AnalysisResult> = new Map();
+    private readonly latestResults: Map<string, CachedResult> = new Map();
+
+    private readonly updated = new vscode.EventEmitter<void>();
+    /** Fires whenever any document's cached result changes. */
+    readonly onDidUpdate = this.updated.event;
 
     // Decoration types (created once, reused across all documents).
     private readonly structDecoration: vscode.TextEditorDecorationType;
@@ -80,7 +105,21 @@ export class DiagnosticProvider
 
     getLatestResult(uri: vscode.Uri): AnalysisResult | undefined
     {
-        return this.latestResults.get(uri.toString());
+        return this.latestResults.get(uri.toString())?.result;
+    }
+
+    /** Like getLatestResult, but only when it describes the text as it is now. */
+    getCurrentResult(doc: vscode.TextDocument): AnalysisResult | undefined
+    {
+        const cached = this.latestResults.get(doc.uri.toString());
+        return cached?.version === doc.version ? cached.result : undefined;
+    }
+
+    private cancelScheduled(uri: vscode.Uri): void
+    {
+        const timer = this.debounce.get(uri.toString());
+        if (timer) clearTimeout(timer);
+        this.debounce.delete(uri.toString());
     }
 
     scheduleAnalysis(doc: vscode.TextDocument): void
@@ -90,6 +129,9 @@ export class DiagnosticProvider
         if (existing) clearTimeout(existing);
         this.debounce.set(key, setTimeout(() => {
             this.debounce.delete(key);
+            // A deep result for this exact text is better than ours.
+            const cached = this.latestResults.get(key);
+            if (cached?.deep && cached.version === doc.version) return;
             void this.analyze(doc);
         }, 150));
     }
@@ -108,7 +150,8 @@ export class DiagnosticProvider
             log('deep analysis requested but no DeepAnalyzer instance');
             return;
         }
-        const cfg = vscode.workspace.getConfiguration('structAlign');
+        const cfg = vscode.workspace.getConfiguration('structAlign', doc.uri);
+        const version = doc.version;
 
         log(`runDeepAnalysis: ${doc.fileName}`);
         const outcome = await this.deepAnalyzer.analyze({
@@ -136,13 +179,29 @@ export class DiagnosticProvider
         if (outcome.result)
         {
             log(`  OK: ${outcome.result.structs.length} structs from libclang`);
-            this.publish(doc.uri, outcome.result, /*deep=*/true);
+            if (doc.isClosed || doc.version !== version)
+            {
+                log('  discarded: the document changed meanwhile');
+                return;
+            }
+            // Clang gives up on a missing header but still returns the structs
+            // it understood; keep the lightweight result if there are none.
+            if (outcome.result.structs.length === 0 && outcome.result.errors.length > 0)
+            {
+                void vscode.window.showWarningMessage(
+                    `struct-align deep analysis: ${outcome.result.errors[0].message}`);
+                return;
+            }
+            this.cancelScheduled(doc.uri);
+            this.publish(doc, version, outcome.result, /*deep=*/true);
         }
     }
 
     async analyze(doc: vscode.TextDocument): Promise<void>
     {
-        const cfg          = vscode.workspace.getConfiguration('structAlign');
+        this.cancelScheduled(doc.uri);
+        const version      = doc.version;
+        const cfg          = vscode.workspace.getConfiguration('structAlign', doc.uri);
         const platform     = cfg.get<string>('platform',   'x86_64-linux');
         const stdlibImpl   = cfg.get<string>('stdlibImpl', 'libstdcxx');
         const threshold    = cfg.get<number>('paddingThreshold', 5);
@@ -156,7 +215,8 @@ export class DiagnosticProvider
                 devValidate);
             log(`  → ${result.structs.length} structs, ` +
                 `${result.warnings.length} warnings, ${result.errors.length} errors`);
-            this.publish(doc.uri, result);
+            if (doc.isClosed || doc.version !== version) return; // newer run is queued
+            this.publish(doc, version, result);
         }
         catch (e)
         {
@@ -181,10 +241,34 @@ export class DiagnosticProvider
         editor.setDecorations(this.paddingDecoration, dec.paddingRanges);
     }
 
-    private publish(uri: vscode.Uri, result: AnalysisResult, deep: boolean = false): void
+    private publish(
+        doc: vscode.TextDocument,
+        version: number,
+        raw: AnalysisResult,
+        deep: boolean = false
+    ): void
     {
+        const uri = doc.uri;
+        const cfg = vscode.workspace.getConfiguration('structAlign', uri);
         const sourceLabel = deep ? 'struct-align (libclang)' : 'struct-align';
-        this.latestResults.set(uri.toString(), result);
+
+        const docLines = doc.getText().split(/\r\n|\r|\n/);
+        const ignored = new Set(
+            raw.structs.filter((s) => isIgnored(docLines, s)).map((s) => s.name));
+        const result: AnalysisResult = {
+            ...raw,
+            structs:  raw.structs.filter((s) => !ignored.has(s.name)),
+            warnings: raw.warnings.filter((w) => !w.struct_name || !ignored.has(w.struct_name)),
+        };
+        this.latestResults.set(uri.toString(), { result, version, deep });
+
+        const lineRange = (line: number): vscode.Range =>
+        {
+            const l = doc.lineAt(Math.min(Math.max(0, line), doc.lineCount - 1));
+            return new vscode.Range(
+                l.lineNumber, l.firstNonWhitespaceCharacterIndex,
+                l.lineNumber, l.text.trimEnd().length);
+        };
 
         const items: vscode.Diagnostic[] = [];
         const structRanges: vscode.Range[] = [];
@@ -195,19 +279,15 @@ export class DiagnosticProvider
             if (!s.source_location) continue;
 
             const structLine = Math.max(0, s.source_location.line - 1);
-            const isOptimizable =
-                s.bytes_saved !== null
-                && s.bytes_saved !== undefined
-                && s.bytes_saved > 0
-                && s.optimized !== null;
+            const isOptimizable = canReorder(s);
 
             if (isOptimizable)
             {
                 // ─── Struct-level Warning ─────────────────────────────────
-                const range = new vscode.Range(structLine, 0, structLine, Number.MAX_SAFE_INTEGER);
+                const range = lineRange(structLine);
                 const wastedPct = s.original.padding_percentage.toFixed(1);
                 const msg =
-                    `💡 struct ${s.name}: ${s.bytes_saved} bytes wasted ` +
+                    `💡 ${s.kind} ${s.name}: ${s.bytes_saved} bytes wasted ` +
                     `(${s.original.total_padding}B padding, ${wastedPct}%). ` +
                     `Reorder → ${s.optimized!.total_size}B. Press Ctrl+. to apply.`;
                 const diag = new vscode.Diagnostic(
@@ -223,8 +303,7 @@ export class DiagnosticProvider
                 {
                     if (f.padding_before > 0 && f.source_line)
                     {
-                        const fline = Math.max(0, f.source_line - 1);
-                        const frange = new vscode.Range(fline, 0, fline, Number.MAX_SAFE_INTEGER);
+                        const frange = lineRange(f.source_line - 1);
                         const fmsg =
                             `⚠ ${f.padding_before} byte${f.padding_before === 1 ? '' : 's'} ` +
                             `wasted before \`${f.name}\` ` +
@@ -242,9 +321,14 @@ export class DiagnosticProvider
         }
 
         // Pass-through warnings + errors from the analyzer (BITFIELD_DETECTED etc.).
+        // They describe the analysis, not a problem in the user's code, so they
+        // are never shown as warnings; syntax errors are the compiler's job.
+        const notes = cfg.get<string>('notes', 'important');
         for (const d of [...result.warnings, ...result.errors])
         {
-            items.push(this.toVsDiag(d, sourceLabel));
+            if (notes === 'off') break;
+            if (notes !== 'all' && !IMPORTANT_NOTES.has(d.code)) continue;
+            items.push(this.toVsDiag(d, lineRange((d.location?.line ?? 1) - 1), sourceLabel));
         }
 
         this.collection.set(uri, items);
@@ -256,6 +340,7 @@ export class DiagnosticProvider
             if (ed.document.uri.toString() === uri.toString())
                 this.refreshDecorations(ed);
         }
+        this.updated.fire();
     }
 
     private makeStructDecOptions(
@@ -263,8 +348,11 @@ export class DiagnosticProvider
         ranges: vscode.Range[]
     ): vscode.DecorationOptions[]
     {
-        const result = this.latestResults.get(doc.uri.toString());
-        if (!result) return ranges.map((range) => ({ range }));
+        const result = this.getLatestResult(doc.uri);
+        const lens = vscode.workspace.getConfiguration('structAlign', doc.uri)
+            .get<boolean>('codeLens', true);
+        // The code lens already shows the saving; don't repeat it inline.
+        if (!result || lens) return ranges.map((range) => ({ range }));
 
         return ranges.map((range) =>
         {
@@ -285,14 +373,13 @@ export class DiagnosticProvider
         });
     }
 
-    private toVsDiag(d: StructAlignDiagnostic, source: string = 'struct-align'): vscode.Diagnostic
+    private toVsDiag(
+        d: StructAlignDiagnostic,
+        range: vscode.Range,
+        source: string
+    ): vscode.Diagnostic
     {
-        const line = Math.max(0, (d.location?.line ?? 1) - 1);
-        const range = new vscode.Range(line, 0, line, Number.MAX_SAFE_INTEGER);
-        const severity =
-            d.severity === 'error'   ? vscode.DiagnosticSeverity.Error
-          : d.severity === 'warning' ? vscode.DiagnosticSeverity.Warning
-          : vscode.DiagnosticSeverity.Information;
+        const severity = vscode.DiagnosticSeverity.Information;
         const v = new vscode.Diagnostic(range, `[${d.code}] ${d.message}`, severity);
         v.source = source;
         v.code = d.code;
@@ -301,6 +388,7 @@ export class DiagnosticProvider
 
     clear(uri: vscode.Uri): void
     {
+        this.cancelScheduled(uri);
         this.collection.delete(uri);
         this.latestResults.delete(uri.toString());
         this.activeDecorations.delete(uri.toString());
@@ -320,6 +408,7 @@ export class DiagnosticProvider
         this.debounce.clear();
         this.latestResults.clear();
         this.activeDecorations.clear();
+        this.updated.dispose();
         this.collection.dispose();
         this.structDecoration.dispose();
         this.paddingDecoration.dispose();

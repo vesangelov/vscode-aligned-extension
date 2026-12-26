@@ -6,6 +6,66 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [1.2.0] — 2026-12-26
+
+### Fixed
+
+- **Quick Fix, field highlights and field hovers pointed at the wrong lines**
+  unless the struct started on line 1 of the file. Field lines were counted from
+  the struct's opening brace.
+- **Wrong sizes are gone for everyday code.** All of these used to be dropped or
+  miscounted, sometimes producing a bogus suggestion:
+  `std::vector<T>` and every other templated standard type, enums,
+  `struct Node* next`, `typedef struct { … } Name`, aliases of non-primitive
+  types, array sizes given by a constant or expression, `alignas`, brace
+  initializers, `std::function<…>` members, anonymous structs and unions,
+  `final` classes, export macros, `wchar_t`/`uintptr_t`/`char32_t`, trailing
+  `__attribute__((packed))`, and structs following a function or template.
+- **Bitfields** follow the real System V and Microsoft rules, including
+  storage shared with neighbouring members, `: 0` and unnamed bitfields.
+- **Inheritance** models polymorphic bases, empty bases and reuse of a base's
+  tail padding. Suggestions can no longer be larger than the original.
+- **`#pragma pack(push/pop)`** is a proper stack.
+- **`x86_32`** uses the i386 System V ABI: `double` and 64-bit integers are
+  4-byte aligned inside structs, `long double` is 12 bytes.
+- A struct with a member of unknown type is reported as *incomplete* and never
+  gets a suggestion; neither do structs that contain it.
+- **Deep analysis** no longer reports structs from included headers at lines of
+  the open file, honours `structAlign.platform`, parses `.c` files as C, and
+  doesn't suggest reordering packed structs.
+- Closing a file no longer brings its diagnostics back; changing a setting
+  re-analyzes open files; `enableRealTime: false` analyzes on save as
+  documented; git diff views are left alone.
+
+### Added
+
+- **Memory layout view**: every struct in the file as a strip of memory, the
+  selected one byte by byte before and after reordering, and the reason for each
+  run of padding. Open it from the code lens, the editor title bar or the status
+  bar.
+- **Code lens** above each struct with size, alignment, padding and a one-click
+  reorder (`structAlign.codeLens`).
+- **Find wasteful structs in workspace** — a ranked list of every struct that
+  would shrink, exportable as Markdown.
+- **Reorder all structs in current file**.
+- **Add `static_assert`** code action that pins a struct's current size.
+- **`// struct-align: ignore`** on or above a struct silences it.
+- **Cache-line information** in hovers (`structAlign.cacheLineSize`).
+- The Quick Fix keeps multi-line members and the comments above them together,
+  warns when a struct is initialized by position, and shows the suggested order
+  with a reason when it can't edit the file safely.
+- The status bar shows how many bytes the current file could save.
+
+### Changed
+
+- Analyzer notes are informational instead of warnings, and only the ones that
+  explain an incomplete result are shown (`structAlign.notes`).
+- Clicking the status bar item opens the layout view instead of the output
+  channel.
+- The extension activates when a C-family file is opened, not at every startup.
+- `structAlign.variant` is deprecated; it never had an effect.
+- JSON schema 1.1.0: adds `is_partial` and `source_end_line`.
+
 ## [1.1.0] — 2026-08-03
 
 ### Added
@@ -126,6 +186,7 @@ Initial public release.
 - Template specializations are only analyzed if the file already provides
   explicit instantiation — uninstantiated templates have no concrete size.
 
-[Unreleased]: https://github.com/vesangelov/vscode-aligned-extension/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/vesangelov/vscode-aligned-extension/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/vesangelov/vscode-aligned-extension/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/vesangelov/vscode-aligned-extension/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/vesangelov/vscode-aligned-extension/releases/tag/v1.0.0

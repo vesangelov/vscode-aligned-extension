@@ -145,6 +145,23 @@ jobs:
             exit 1
           fi
 
+      - name: Setup Node
+        if: steps.check.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Extension tests against the fresh WASM module
+        if: steps.check.outputs.exists == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p extension/wasm
+          cp build-wasm/src/wasm/struct_align.js build-wasm/src/wasm/struct_align.wasm extension/wasm/
+          printf '{ "type": "module" }\n' > extension/wasm/package.json
+          cd extension
+          npm ci --no-fund --no-audit
+          npm test
+
   # ─── Job 5: format check (clang-format) ───────────────────────────────────
   # Blocking gate — codebase has been through a full `clang-format -i` pass.
   # Fixture inputs under test/fixtures/ are intentionally formatted (type-name
