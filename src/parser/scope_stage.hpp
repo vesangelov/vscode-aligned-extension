@@ -742,7 +742,7 @@ private:
 
         auto alias = parseTypeId(type_tokens);
         // `typedef struct Foo Foo;` is not a new name.
-        if (alias && !(alias->type_tokens.size() == 1 && alias->type_tokens[0] == name))
+        if (alias && (alias->type_tokens.size() != 1 || alias->type_tokens[0] != name))
             registerName(result_.aliases, name, *alias);
     }
 
@@ -903,7 +903,7 @@ private:
         // Object-like macro: `#define NAME expr` (function-like macros have the
         // `(` glued to the name).
         if (is_define && line.size() >= 3 && line[1].is_id &&
-            !(line[2].text == "(" && line[2].pos == line[1].pos + line[1].text.size()))
+            (line[2].text != "(" || line[2].pos != line[1].pos + line[1].text.size()))
         {
             std::vector<std::string> expr;
             for (std::size_t i = 2; i < line.size(); ++i)

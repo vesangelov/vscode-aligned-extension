@@ -17,6 +17,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #ifdef STRUCT_ALIGN_HAS_LIBCLANG
@@ -26,7 +27,7 @@
 namespace
 {
 
-const std::string kVersion{ core::kProjectVersion };
+constexpr std::string_view kVersion = core::kProjectVersion;
 
 void printHelp()
 {
@@ -161,7 +162,7 @@ int main(int argc, char** argv)
             if (config.libclang.compile_commands.has_value())
                 key.compile_commands = *config.libclang.compile_commands;
             key.config_hash = cli::cache::hashConfig(config);
-            key.version_salt = std::string("sa-") + kVersion + ";libclang";
+            key.version_salt = std::string("sa-").append(kVersion).append(";libclang");
             cache_key = key;
             const std::filesystem::path explicit_dir =
                 config.cache.dir.has_value() ? std::filesystem::path(*config.cache.dir)

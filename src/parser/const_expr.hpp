@@ -105,7 +105,7 @@ public:
 private:
     // Values are kept well inside the long long range so no operation below
     // can overflow.
-    static constexpr long long kLimit = 1LL << 40;
+    static constexpr long long kLimit = 1'099'511'627'776LL; // 2^40
 
     const Tokens& t_;
     IdLookup ids_;
@@ -128,6 +128,8 @@ private:
         return (v > kLimit || v < -kLimit) ? fail() : v;
     }
 
+    // Signed on purpose: this follows C, where these constants are signed.
+    // NOLINTBEGIN(hicpp-signed-bitwise)
     long long parseOr()
     {
         long long v = parseAnd();
@@ -226,6 +228,7 @@ private:
         --depth_;
         return v;
     }
+    // NOLINTEND(hicpp-signed-bitwise)
     long long parsePrimary()
     {
         if (failed_ || pos_ >= t_.size())

@@ -239,7 +239,9 @@ jobs:
             echo "::notice::No source files found."
             exit 0
           fi
-          clang-tidy-15 -p build --warnings-as-errors='*' $FILES
+          # One process per file: a single run over all of them takes far longer.
+          echo "$FILES" | xargs -P "$(nproc)" -n 1 \
+            clang-tidy-15 -p build --quiet --warnings-as-errors='*'
           echo "✓ clang-tidy clean"
 
   # ─── Job 8: TypeScript extension build (Phase 3+ — gated on extension/) ──

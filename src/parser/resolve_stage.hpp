@@ -444,7 +444,9 @@ private:
             alias.is_pointer ? pointerType() : resolveNamed(alias.type_tokens, depth + 1);
         for (const auto& dim : alias.array_dims)
         {
-            const auto n = r ? evaluateSize(dim, depth + 1) : std::nullopt;
+            if (!r)
+                return std::nullopt;
+            const auto n = evaluateSize(dim, depth + 1);
             if (!n)
                 return std::nullopt;
             r->ti.size *= *n;
@@ -495,6 +497,15 @@ private:
         return { getTypeInfo(p, platform_), p, ResolutionKind::Primitive };
     }
 
+    static std::string qualify(const std::string& prefix, const std::string& name)
+    {
+        std::string key = prefix;
+        if (!key.empty())
+            key += "::";
+        key += name;
+        return key;
+    }
+
     // Outer optional: was the name found? Inner: is its layout known?
     std::optional<std::optional<TypeResult>> lookupInFile(const std::string& name, int depth) const
     {
@@ -502,7 +513,7 @@ private:
         std::string prefix = scope_path_;
         while (true)
         {
-            const std::string key = prefix.empty() ? name : prefix + "::" + name;
+            const std::string key = qualify(prefix, name);
             if (const auto* e = cascade_.findEntry(key))
             {
                 if (!e->is_known)
@@ -564,7 +575,7 @@ private:
             std::string prefix = scope_path_;
             while (true)
             {
-                const std::string key = prefix.empty() ? name : prefix + "::" + name;
+                const std::string key = qualify(prefix, name);
                 if (auto it = scopes_->constants.find(key); it != scopes_->constants.end())
                     return evaluate(it->second, depth + 1);
                 if (prefix.empty())
