@@ -64,7 +64,7 @@ jobs:
   # ─── Job 2: native build + tests on macOS ─────────────────────────────────
   native-mac:
     name: native-mac
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -168,7 +168,7 @@ jobs:
   # column alignment for readability) and are excluded from the scan.
   format-check:
     name: format-check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04 # has clang-format-15
     steps:
       - uses: actions/checkout@v4
 
